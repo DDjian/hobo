@@ -142,6 +142,8 @@ class _RepliesPageState extends State<RepliesPage> {
                 CommentTile(
                   comment: widget.comment,
                   authorId: widget.authorId,
+                  // 整页下面就是全部回复，原评论里再摆一遍预览会重复。
+                  showReplies: false,
                   style: commentStyle,
                   spacing: commentSpacing,
                   onUser: (user) => openUser(context, user),

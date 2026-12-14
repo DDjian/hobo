@@ -37,6 +37,8 @@ class FeedController extends ChangeNotifier {
 
   bool get started => _started;
   bool get isEmpty => items.isEmpty;
+  String? get cursor => _cursor;
+  int get page => _page;
 
   /// 页面在请求还没回来时被关掉是很常见的事，别让回来的那一帧再撞上去。
   @override
@@ -52,6 +54,31 @@ class FeedController extends ChangeNotifier {
   Future<void> ensureLoaded() async {
     if (_started) return;
     await refresh();
+  }
+
+  /// 用上次落盘的列表 / 游标恢复：不发起网络请求，用户下拉刷新才回源。
+  ///
+  /// 列表原样铺回来，所以上次刷到的那条、以及它前面的内容都还在；
+  /// 续页接着上次的游标与页码走，不会从第一页重新拉一遍。
+  void restore(
+    List<Status> saved, {
+    String? cursor,
+    int page = 1,
+    bool atEnd = false,
+  }) {
+    items.clear();
+    final seen = <String>{};
+    for (final status in saved) {
+      final id = status.id;
+      if (id.isNotEmpty && !seen.add(id)) continue;
+      items.add(status);
+    }
+    _cursor = cursor;
+    _page = page < 1 ? 1 : page;
+    this.atEnd = atEnd;
+    _started = true;
+    error = null;
+    _notify();
   }
 
   Future<void> refresh() async {
@@ -226,6 +253,7 @@ class StatusList extends StatefulWidget {
     this.dockInset = true,
     this.onRefresh,
     this.refreshInset,
+    this.lastReadBeforeId,
   });
 
   final FeedController controller;
@@ -263,6 +291,10 @@ class StatusList extends StatefulWidget {
   /// 刷新指示器的落点；不传按内容留白算。折叠头这种「顶部被固定占住」的
   /// 页面要显式给，否则药丸会压在封面上。
   final double? refreshInset;
+
+  /// 在指定微博前面插一行「上次刷到这里」。值为那条微博的 id；
+  /// 刷新到最新后由列表页清空。
+  final String? lastReadBeforeId;
 
   @override
   State<StatusList> createState() => _StatusListState();
@@ -444,30 +476,39 @@ class _StatusListState extends State<StatusList> {
       );
     }
     final status = controller.items[itemIndex];
+    final showLastRead =
+        widget.lastReadBeforeId != null &&
+        widget.lastReadBeforeId == status.id;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       // 按 id 复用 State：刷新后按位置复用会把按压态、图片、动画串到别的微博上。
       key: ValueKey(status.id.isEmpty ? 'i$itemIndex' : status.id),
-      child: StatusCard(
-        status: status,
-        selected: selection != null && selection == status.id,
-        onOpen: () => widget.onOpenStatus?.call(status),
-        onOpenQuoted: widget.onOpenStatus,
-        onUser: widget.onOpenUser,
-        onImage: widget.onOpenImage,
-        onLongPressImage: _longPressImage,
-        onVideo: widget.onOpenVideo,
-        onLink: widget.onLink,
-        onLike: () => _toggleLike(status),
-        onRepost: () => _repost(status),
-        onComment: () => _openComments(status),
-        onEditHistory: widget.onEditHistory == null
-            ? null
-            : () => widget.onEditHistory!(status),
-        onQuotedEditHistory: widget.onEditHistory,
-        onLongPress: widget.onLongPressStatus == null
-            ? null
-            : () => widget.onLongPressStatus!(status),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showLastRead) const LastReadDivider(),
+          StatusCard(
+            status: status,
+            selected: selection != null && selection == status.id,
+            onOpen: () => widget.onOpenStatus?.call(status),
+            onOpenQuoted: widget.onOpenStatus,
+            onUser: widget.onOpenUser,
+            onImage: widget.onOpenImage,
+            onLongPressImage: _longPressImage,
+            onVideo: widget.onOpenVideo,
+            onLink: widget.onLink,
+            onLike: () => _toggleLike(status),
+            onRepost: () => _repost(status),
+            onComment: () => _openComments(status),
+            onEditHistory: widget.onEditHistory == null
+                ? null
+                : () => widget.onEditHistory!(status),
+            onQuotedEditHistory: widget.onEditHistory,
+            onLongPress: widget.onLongPressStatus == null
+                ? null
+                : () => widget.onLongPressStatus!(status),
+          ),
+        ],
       ),
     );
   }
@@ -489,6 +530,36 @@ class _StatusListState extends State<StatusList> {
         ),
         itemCount: widget.leading.length + controller.items.length + 1,
         itemBuilder: (context, index) => _itemAt(controller, index, selection),
+      ),
+    );
+  }
+}
+
+/// 「上次刷到这里」分隔条：贴在恢复位置那条微博的上面。
+class LastReadDivider extends StatelessWidget {
+  const LastReadDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final line = scheme.outlineVariant.withValues(alpha: 0.55);
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 10),
+      child: Row(
+        children: [
+          Expanded(child: Container(height: 1, color: line)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              '上次刷到这里',
+              style: AppTextStyle.caption1.of(context).copyWith(
+                fontSize: 12,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(child: Container(height: 1, color: line)),
+        ],
       ),
     );
   }

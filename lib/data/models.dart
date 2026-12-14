@@ -167,6 +167,30 @@ int appendUnique<T>(List<T> target, Iterable<T> incoming, String Function(T) key
   return added;
 }
 
+/// 评论按发布时间从新到旧排序；同一秒的保持原有先后（稳定排序）。
+///
+/// 「按时间」看评论走的是页码翻页：翻页期间新评论会把旧评论往后挤，后一页里
+/// 会混进比上一页更新的评论，单靠「去重再追加」会把它们排到列表末尾。
+/// 每次合并完都按时间重排整张表，页码漂移也不会让顺序出错。
+List<Comment> sortCommentsByTime(Iterable<Comment> comments) {
+  final list = comments.toList();
+  final order = List<int>.generate(list.length, (i) => i);
+  order.sort((a, b) {
+    final ta = weiboTimeMillis(list[a].createdAt);
+    final tb = weiboTimeMillis(list[b].createdAt);
+    if (ta != null && tb != null) {
+      final byTime = tb.compareTo(ta);
+      if (byTime != 0) return byTime;
+    } else if (ta != null) {
+      return -1;
+    } else if (tb != null) {
+      return 1;
+    }
+    return a.compareTo(b);
+  });
+  return [for (final i in order) list[i]];
+}
+
 final _coverCrop = RegExp(r'^(https?://[^/]+)/crop\.[^/]+/(.+)$');
 
 /// `cover_image_phone` 给的是 640 方图的裁剪地址，拆开后把裁剪段换成 `large` 拿原图。

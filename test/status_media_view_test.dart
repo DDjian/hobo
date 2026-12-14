@@ -205,4 +205,39 @@ void main() {
     expect(find.text('9/9'), findsOneWidget);
     expect(find.byKey(const ValueKey('video-tile-1')), findsOneWidget);
   });
+
+  testWidgets('卡片缩略图的 Hero 自带圆角穿梭层，飞进正文不会变成方角', (tester) async {
+    final status = Status(
+      id: '4900000000000100',
+      mid: '4900000000000100',
+      textHtml: '一张图',
+      createdAt: '',
+      source: '',
+      media: [StatusMedia.pic(_pic(0))],
+    );
+    await tester.pumpWidget(wrapHost(StatusCard(status: status, showActions: false)));
+    await tester.pumpAndSettle();
+
+    final heroes = tester.widgetList<Hero>(find.byType(Hero)).toList();
+    expect(heroes, isNotEmpty);
+    expect(
+      heroes.every((hero) => hero.flightShuttleBuilder != null),
+      isTrue,
+      reason: '没有穿梭层的 Hero 会直接画未裁角的 RemoteImage',
+    );
+
+    final heroContext = tester.element(find.byType(Hero).first);
+    final shuttle = heroes.first.flightShuttleBuilder!(
+      heroContext,
+      const AlwaysStoppedAnimation<double>(0.5),
+      HeroFlightDirection.push,
+      heroContext,
+      heroContext,
+    );
+    expect(shuttle, isA<ClipRRect>());
+    expect(
+      (shuttle as ClipRRect).borderRadius,
+      BorderRadius.circular(AppCorner.md),
+    );
+  });
 }

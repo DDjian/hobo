@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
+import '../../data/store.dart';
 import '../chrome.dart';
 import '../routes.dart';
 import '../widgets/capsule.dart';
@@ -35,6 +36,16 @@ class _FeedPageState extends State<FeedPage>
   final Map<String, ScrollController> _scrolls = {};
   final Set<String> _restoredKeys = {};
 
+  /// 从磁盘快照恢复时记下的锚点（停在哪条微博、项内偏移多少）。
+  final Map<String, ({String id, int offset})> _snapshotAnchors = {};
+
+  /// 每个栏目当前要显示的「上次刷到这里」分隔条（贴在锚点微博上方）；
+  /// 下拉刷新到最新后清掉。
+  final Map<String, String> _lastReadMarkers = {};
+
+  /// 上次写进磁盘的列表签名：滚动停手只更新位置，列表没变就不重复编码整批微博。
+  final Map<String, String> _snapshotSignatures = {};
+
   /// 已经挂载过的栏目：没点过的栏目等滑到跟前再挂，别一进 App 就拉全部。
   final Set<String> _mounted = {};
   List<FollowGroup> _groups = const [];
@@ -42,8 +53,8 @@ class _FeedPageState extends State<FeedPage>
   ChromeController? _chrome;
   Settings? _settings;
   Repo? _repo;
+  Store? _store;
   Timer? _saveTimer;
-  double _headerHeight = 0;
   int _seenHomeRequests = 0;
   bool _restoring = false;
   String _displayedTabKey = '';
@@ -64,6 +75,7 @@ class _FeedPageState extends State<FeedPage>
     super.didChangeDependencies();
     _settings = context.read<Settings>();
     _repo = context.read<Repo>();
+    _store = context.read<Store>();
     final chrome = context.read<ChromeController>();
     if (!identical(chrome, _chrome)) {
       _chrome?.removeListener(_handleChromeCommand);
@@ -109,10 +121,10 @@ class _FeedPageState extends State<FeedPage>
     }
   }
 
-  void _scrollToTop() {
+  Future<void> _scrollToTop() async {
     final scroll = _scrolls[_activeTabKey];
     if (scroll == null || !scroll.hasClients) return;
-    scroll.animateTo(
+    await scroll.animateTo(
       0,
       duration: const Duration(milliseconds: 320),
       curve: Curves.easeOutCubic,
@@ -126,11 +138,18 @@ class _FeedPageState extends State<FeedPage>
 
   /// 双击底栏「微博」：刷新当前栏目，再回到最新一条。
   Future<void> _refreshToLatest() async {
-    final controller = _controllers[_activeTabKey];
+    final key = _activeTabKey;
+    final controller = _controllers[key];
     if (controller == null) return;
     await controller.refresh();
     if (!mounted) return;
-    _scrollToTop();
+    if (controller.error != null) return;
+    _clearLastReadMarker(key);
+    await _scrollToTop();
+    if (mounted) {
+      _snapshotSignatures.remove(key);
+      _saveTab(key);
+    }
   }
 
   /// 顶栏发布：发完刷新当前栏目并回到最新一条。
@@ -236,10 +255,27 @@ class _FeedPageState extends State<FeedPage>
   };
 
   FeedController _controllerFor(FeedTabSelection selection) {
-    final repo = context.read<Repo>();
     final key = selection.key;
     return _controllers.putIfAbsent(key, () {
-      switch (selection.item) {
+      final controller = _createController(selection);
+      // 上次落盘的列表先原样铺回来（不联网），所以停在哪条、那条前面的内容都还在。
+      final snapshot = _store?.feedSnapshot(_owner(), key);
+      if (snapshot != null) {
+        controller.restore(
+          snapshot.items,
+          cursor: snapshot.cursor,
+          page: snapshot.page,
+          atEnd: snapshot.atEnd,
+        );
+        _snapshotAnchors[key] = (id: snapshot.anchorId, offset: snapshot.offset);
+      }
+      return controller;
+    });
+  }
+
+  FeedController _createController(FeedTabSelection selection) {
+    final repo = context.read<Repo>();
+    switch (selection.item) {
         case FeedTabItem.follow:
           return FeedController(
             (cursor, {required force}) =>
@@ -299,8 +335,7 @@ class _FeedPageState extends State<FeedPage>
             (cursor, {required force}) =>
                 repo.container('102803', sinceId: cursor, force: force),
           );
-      }
-    });
+    }
   }
 
   ScrollController _scrollFor(String key) =>
@@ -316,23 +351,60 @@ class _FeedPageState extends State<FeedPage>
     });
   }
 
-  /// 冷启动落回上次停下的那条微博：先按 id 找，找不到再退回下标。
+  /// 回到上次停下的那条微博。
+  ///
+  /// 位置以每次停滚都会更新的 [Settings.feedAnchor] 为准；它指向的那条不在
+  /// 当前列表里时，才退回快照里自带的锚点，最后才是旧版的下标兜底。
   void _maybeRestore(FeedController controller, String key) {
     if (_restoredKeys.contains(key)) return;
     if (!controller.started || controller.items.isEmpty) return;
     _restoredKeys.add(key);
-    final anchor = _settings?.feedAnchor(_owner(), key);
-    if (anchor == null) return;
-    var index = controller.items.indexWhere((status) => status.id == anchor.id);
-    if (index < 0) index = anchor.index;
-    if (index <= 0 && anchor.offset <= 0) return;
-    index = index.clamp(0, controller.items.length - 1);
+
+    final saved = _settings?.feedAnchor(_owner(), key);
+    final snapshot = _snapshotAnchors[key];
+    var index = -1;
+    var offset = 0.0;
+    String? markerId;
+
+    if (saved != null) {
+      index = controller.items.indexWhere((status) => status.id == saved.id);
+      if (index >= 0) {
+        markerId = saved.id;
+        offset = saved.offset.toDouble();
+      }
+    }
+
+    if (index < 0 && snapshot != null) {
+      index = controller.items.indexWhere((status) => status.id == snapshot.id);
+      if (index >= 0) {
+        markerId = snapshot.id;
+        offset = snapshot.offset.toDouble();
+      }
+    }
+
+    if (index < 0 && saved != null) {
+      index = saved.index.clamp(0, controller.items.length - 1);
+      offset = saved.offset.toDouble();
+    }
+    if (index < 0) return;
+    if (index == 0 && offset <= 0) return;
+    // 分隔条要露在顶端，落点按这一项的开头算（而不是上次滚到一半的偏移）。
+    if (markerId != null) offset = 0;
+
+    if (markerId != null) {
+      _lastReadMarkers[key] = markerId;
+      // 从网络首屏加载完再回到这儿时（没有快照的旧安装），这次 build 已经过去，
+      // 补一帧 setState 才能把分隔条画出来。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
     final scroll = _scrollFor(key);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       _restoring = true;
       try {
-        await restoreScrollTo(scroll, index, anchor.offset.toDouble());
+        await restoreScrollTo(scroll, index, offset);
       } finally {
         _restoring = false;
       }
@@ -346,24 +418,66 @@ class _FeedPageState extends State<FeedPage>
     _saveTimer = Timer(const Duration(milliseconds: 700), _saveAnchor);
   }
 
-  void _saveAnchor() {
+  static const _snapshotMaxItems = 60;
+  static const _snapshotLeadItems = 15;
+
+  void _saveAnchor() => _saveTab(_activeTabKey);
+
+  /// 记下某个栏目此刻的锚点，并把当前列表 / 游标一起存成续看快照。
+  void _saveTab(String key) {
     final settings = _settings;
-    final key = _activeTabKey;
+    final store = _store;
     final scroll = _scrolls[key];
-    if (settings == null || scroll == null || !scroll.hasClients) return;
+    if (settings == null ||
+        store == null ||
+        scroll == null ||
+        !scroll.hasClients) {
+      return;
+    }
     final controller = _controllers[key];
     if (controller == null || controller.items.isEmpty) return;
-    final anchor = firstVisibleAnchor(scroll, paddingTop: _headerHeight);
+    final anchor = firstVisibleAnchor(scroll);
     if (anchor == null) return;
     final index = anchor.index;
     if (index < 0 || index >= controller.items.length) return;
-    settings.applyFeedAnchor(
+    final items = controller.items;
+    var from = 0;
+    var to = items.length;
+    if (to - from > _snapshotMaxItems) {
+      final maxStart = items.length - _snapshotMaxItems;
+      from = (index - _snapshotLeadItems).clamp(0, maxStart);
+      to = from + _snapshotMaxItems;
+    }
+    final slice = items.sublist(from, to);
+    final anchorIndex = (index - from).clamp(0, slice.length - 1);
+    final anchorId = slice[anchorIndex].id.isNotEmpty
+        ? slice[anchorIndex].id
+        : items[index].id;
+    final offset = anchor.offset.round();
+    settings.applyFeedAnchor(_owner(), key, items[index].id, index, offset);
+    final signature =
+        '${_owner()}:$from:$to:${items.length}:${slice.first.id}:${slice.last.id}:'
+        '${controller.cursor}:${controller.page}:${controller.atEnd}';
+    if (_snapshotSignatures[key] == signature) return;
+    _snapshotSignatures[key] = signature;
+    store.saveFeedSnapshot(
       _owner(),
       key,
-      controller.items[index].id,
-      index,
-      anchor.offset.round(),
+      FeedSnapshot(
+        items: slice,
+        anchorId: anchorId,
+        index: anchorIndex,
+        offset: offset,
+        cursor: controller.cursor,
+        page: controller.page,
+        atEnd: controller.atEnd,
+      ),
     );
+  }
+
+  void _clearLastReadMarker(String key) {
+    if (_lastReadMarkers.remove(key) == null) return;
+    if (mounted) setState(() {});
   }
 
   void _select(FeedTabSelection selection) {
@@ -424,7 +538,6 @@ class _FeedPageState extends State<FeedPage>
     final topPadding = MediaQuery.paddingOf(context).top;
     // 顶栏与栏目胶囊合成一整块：隐藏时一起滑走，不留遮罩盖在信息流上。
     final headerHeight = topPadding + _toolbarHeight + _tabsHeight;
-    _headerHeight = headerHeight;
     final headerBar = HoboBlurBar(
       child: Padding(
         padding: EdgeInsets.only(top: topPadding),
@@ -603,8 +716,16 @@ class _FeedPageState extends State<FeedPage>
       emptyMessage: guest ? '登录后内容会更全' : '下拉刷新试试',
       onRefresh: () async {
         context.read<ChromeController>().setHidden(false);
-        await _controllerFor(tab).refresh();
+        final controller = _controllerFor(tab);
+        await controller.refresh();
+        if (!mounted) return;
+        if (controller.error != null) return;
+        // 刷新到最新以后，旧的「上次刷到这里」就没有意义了。
+        _clearLastReadMarker(tab.key);
+        _snapshotSignatures.remove(tab.key);
+        _saveTab(tab.key);
       },
+      lastReadBeforeId: _lastReadMarkers[tab.key],
       onOpenStatus: (status) => openStatus(context, status),
       onOpenUser: (user) => openUser(context, user),
       onOpenImage: (pics, index) =>

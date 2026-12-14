@@ -12,8 +12,34 @@ import 'package:path/path.dart' as p;
 
 import 'cookie_vault.dart';
 import 'follow_tags.dart';
+import 'json.dart';
 import 'models.dart';
 import 'super_topic.dart';
+
+/// 一条信息流上次渲染过的样子：微博列表、翻页游标，以及停在哪儿。
+///
+/// 只存最近一次（按账号 + 栏目分格）。恢复它就不再发首屏请求，用户下拉刷新
+/// 才回源——这样「上次刷到的那条」一定还在列表里，而不是拿新首屏的前 20 条
+/// 硬套旧下标。
+class FeedSnapshot {
+  const FeedSnapshot({
+    required this.items,
+    required this.anchorId,
+    required this.index,
+    required this.offset,
+    this.cursor,
+    this.page = 1,
+    this.atEnd = false,
+  });
+
+  final List<Status> items;
+  final String anchorId;
+  final int index;
+  final int offset;
+  final String? cursor;
+  final int page;
+  final bool atEnd;
+}
 
 class Store {
   Store._(this._dir);
@@ -653,6 +679,76 @@ class Store {
     final root = _readObject('notices.json');
     root[uid] = {'items': items, 'seen': seen, 'at': ?checkedAt};
     _write('notices.json', root);
+  }
+
+  // ---- 信息流续看快照：按账号 + 栏目存一份列表与位置 ----
+
+  static const _feedSnapshotsFile = 'feed_snapshots.json';
+
+  static String _snapshotOwner(String owner) => owner.isEmpty ? 'guest' : owner;
+
+  /// 读某个账号 / 栏目上次落盘的信息流快照；没有或坏了返回 null。
+  FeedSnapshot? feedSnapshot(String owner, String key) {
+    final root = _readObject(_feedSnapshotsFile);
+    final byOwner = jObj(root[_snapshotOwner(owner)]);
+    final raw = jObj(byOwner?[key]);
+    if (raw == null) return null;
+
+    final items = <Status>[];
+    final list = raw['items'];
+    if (list is List) {
+      for (final entry in list) {
+        final status = Status.from(jObj(entry));
+        if (status != null) items.add(status);
+      }
+    }
+    if (items.isEmpty) return null;
+    final anchorId = raw['anchorId']?.toString() ?? '';
+    if (anchorId.isEmpty) return null;
+    var index = _toInt(raw['index']);
+    final found = items.indexWhere((status) => status.id == anchorId);
+    index = found >= 0 ? found : index.clamp(0, items.length - 1);
+    final offset = _toInt(raw['offset']);
+    final page = _toInt(raw['page']);
+    return FeedSnapshot(
+      items: items,
+      anchorId: items[index].id,
+      index: index,
+      offset: offset < 0 ? 0 : offset,
+      cursor: raw['cursor']?.toString(),
+      page: page < 1 ? 1 : page,
+      atEnd: raw['atEnd'] == true,
+    );
+  }
+
+  /// 写一格快照：保留其它账号 / 栏目的，只覆盖这一格。
+  void saveFeedSnapshot(String owner, String key, FeedSnapshot snapshot) {
+    final root = Map<String, dynamic>.from(_readObject(_feedSnapshotsFile));
+    final ownerKey = _snapshotOwner(owner);
+    final byOwner = Map<String, dynamic>.from(
+      jObj(root[ownerKey]) ?? const <String, dynamic>{},
+    );
+    byOwner[key] = {
+      'anchorId': snapshot.anchorId,
+      'index': snapshot.index < 0 ? 0 : snapshot.index,
+      'offset': snapshot.offset < 0 ? 0 : snapshot.offset,
+      'cursor': snapshot.cursor,
+      'page': snapshot.page < 1 ? 1 : snapshot.page,
+      'atEnd': snapshot.atEnd,
+      'savedAt': DateTime.now().millisecondsSinceEpoch,
+      'items': [for (final status in snapshot.items) status.toJson()],
+    };
+    root[ownerKey] = byOwner;
+    _write(_feedSnapshotsFile, root);
+  }
+
+  /// 退出登录 / 清账号时把续看快照一起清掉。
+  void clearFeedSnapshots() {
+    _cache[_feedSnapshotsFile] = <String, dynamic>{};
+    final file = _file(_feedSnapshotsFile);
+    _enqueueDiskOp(_feedSnapshotsFile, () async {
+      if (await file.exists()) await file.delete();
+    });
   }
 
   static Map<String, String> _cookieMap(Object? raw) {

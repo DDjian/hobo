@@ -24,6 +24,28 @@ String picHeroTag(Pic pic) => pic.heroTag.isNotEmpty
 RectTween _linearPicRectTween(Rect? begin, Rect? end) =>
     RectTween(begin: begin, end: end);
 
+/// 卡片缩略图 Hero 的穿梭层：默认的穿梭层只画 `Hero.child`（RemoteImage），
+/// 圆角在外层 ClipRRect 上；从信息流点进正文时两处同名 Hero 会配对，
+/// 飞行中的图没有圆角，落地又突然变圆，看着像闪了一下方角。
+/// 这里让穿梭层和两端缩略图用同一档圆角，整个展开/收起过程都是圆的。
+Widget _picFlightShuttle(
+  BuildContext flightContext,
+  Animation<double> animation,
+  HeroFlightDirection flightDirection,
+  BuildContext fromHeroContext,
+  BuildContext toHeroContext,
+) {
+  final hero =
+      (flightDirection == HeroFlightDirection.push
+              ? toHeroContext.widget
+              : fromHeroContext.widget)
+          as Hero;
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(AppCorner.md),
+    child: hero.child,
+  );
+}
+
 /// 正文里「查看图片」这类链接：点了直接进看图页，而不是跳网页或原微博。
 const _viewImageLabels = {'查看图片', '查看大图', '查看原图'};
 
@@ -550,6 +572,7 @@ class _SinglePic extends StatelessWidget {
       image = Hero(
         tag: picHeroTag(pic),
         createRectTween: _linearPicRectTween,
+        flightShuttleBuilder: _picFlightShuttle,
         child: image,
       );
     }
@@ -635,6 +658,7 @@ class _PicTile extends StatelessWidget {
       image = Hero(
         tag: picHeroTag(pic),
         createRectTween: _linearPicRectTween,
+        flightShuttleBuilder: _picFlightShuttle,
         child: image,
       );
     }

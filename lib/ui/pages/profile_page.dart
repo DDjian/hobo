@@ -11,6 +11,7 @@ import '../../data/repo.dart';
 import '../chrome.dart';
 import '../routes.dart';
 import '../theme.dart' show formatCount;
+import '../widgets/captcha_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/feed_list.dart';
 import '../widgets/glyphs.dart';
@@ -261,14 +262,42 @@ class _ProfilePageState extends State<ProfilePage>
   Future<void> _toggleFollow() async {
     final repo = context.read<Repo>();
     final next = !_following;
-    setState(() => _following = next);
-    try {
-      await repo.follow(_uid, follow: next, user: _user);
-      if (mounted) showHoboToast(context, next ? '已关注' : '已取消关注');
-    } on Object catch (e) {
+    var captcha = '';
+    // 关注/取关都可能被风控要求先验证；验证码弹窗取消就直接收手，
+    // 输完拿 `_code` 重发同一次操作，最多连续验证三次。
+    for (var attempt = 0; attempt < 3; attempt++) {
       if (!mounted) return;
+      setState(() => _following = next);
+      try {
+        await repo.follow(
+          _uid,
+          follow: next,
+          user: _user,
+          captchaCode: captcha,
+        );
+        if (mounted) showHoboToast(context, next ? '已关注' : '已取消关注');
+        return;
+      } on VerificationRequired catch (e) {
+        if (!mounted) return;
+        setState(() => _following = !next);
+        final code = await showHoboCaptchaDialog(context, message: e.message);
+        if (!mounted) return;
+        if (code == null || code.isEmpty) return;
+        captcha = code;
+      } on Object catch (e) {
+        if (!mounted) return;
+        setState(() => _following = !next);
+        showHoboToast(context, e.toString(), level: BannerLevel.error);
+        return;
+      }
+    }
+    if (mounted) {
       setState(() => _following = !next);
-      showHoboToast(context, e.toString(), level: BannerLevel.error);
+      showHoboToast(
+        context,
+        '验证没有通过，请稍后再试',
+        level: BannerLevel.warning,
+      );
     }
   }
 

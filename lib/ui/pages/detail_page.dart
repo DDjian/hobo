@@ -54,6 +54,10 @@ class _DetailPageState extends State<DetailPage> {
   int _dryMore = 0;
   CommentSort _sort = CommentSort.hot;
 
+  /// 评论区请求序号：切排序 / 下拉刷新会开新请求，旧请求晚回来时整包丢掉，
+  /// 不能拿「按热度」的结果盖到「按时间」的列表上。
+  int _commentsRequest = 0;
+
   @override
   void initState() {
     super.initState();
@@ -94,35 +98,51 @@ class _DetailPageState extends State<DetailPage> {
     final repo = context.read<Repo>();
     final status = _status;
     if (more && (_end || _loadingMore)) return;
+    final sort = _sort;
+    final request = ++_commentsRequest;
     setState(() {
       if (more) {
         _loadingMore = true;
       } else {
         _loadingComments = true;
+        _loadingMore = false;
       }
     });
     try {
       final page = await repo.comments(
         widget.statusId,
         mid: status?.mid ?? widget.mid,
-        sort: _sort,
-        maxId: more && _sort == CommentSort.hot ? _maxId : null,
+        sort: sort,
+        maxId: more && sort == CommentSort.hot ? _maxId : null,
         maxIdType: _maxIdType,
-        page: more && _sort == CommentSort.time ? _page + 1 : 1,
+        page: more && sort == CommentSort.time ? _page + 1 : 1,
       );
-      if (!mounted) return;
+      if (!mounted || request != _commentsRequest) return;
       var added = page.items.length;
       setState(() {
         if (more) {
           added = appendUnique(_comments, page.items, (comment) => comment.id);
           _dryMore = added == 0 ? _dryMore + 1 : 0;
+          if (sort == CommentSort.time) {
+            final ordered = sortCommentsByTime(_comments);
+            _comments
+              ..clear()
+              ..addAll(ordered);
+          }
         } else {
           _dryMore = 0;
+          // 整表换了（切排序 / 发完评论重拉），预览缓存跟着一起清，
+          // 否则同一批评论再回来时不会补拉楼中楼。
+          _previewFilled.clear();
           _comments
             ..clear()
-            ..addAll(page.items);
+            ..addAll(
+              sort == CommentSort.time
+                  ? sortCommentsByTime(page.items)
+                  : page.items,
+            );
         }
-        if (_sort == CommentSort.hot) {
+        if (sort == CommentSort.hot) {
           final nextMax = page.maxId;
           // 游标不往前走就是到底了；一页全是拿过的（热门页本来就重叠）再给一页机会。
           _end =
@@ -142,10 +162,10 @@ class _DetailPageState extends State<DetailPage> {
       // 热门榜通常只在部分评论里内联前几条，补上以后卡片 / 融合两种样式都能直接看到。
       unawaited(_fillReplyPreviews(page.items));
     } on Object catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _commentsRequest) return;
       if (!more) setState(() => _error = e.toString());
     } finally {
-      if (mounted) {
+      if (mounted && request == _commentsRequest) {
         setState(() {
           _loadingComments = false;
           _loadingMore = false;

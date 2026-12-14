@@ -57,6 +57,31 @@ const _favoriteDestroyUrl = 'https://weibo.com/ajax/statuses/destoryFavorites';
 /// 这两个接口按来源页校验，`weibo.com/` 不够，必须是收藏页。
 const _favoriteReferer = 'https://weibo.com/fav';
 
+/// 写操作被微博风控拦下、要求先过人机验证（`ok:0` + `error_type:captcha`，
+/// 或消息里明确要求验证）。界面收到它后弹出图片验证码，再把用户输入的
+/// 字符作为 `_code` 随原请求重发；验证通过才能继续原来的操作。
+class VerificationRequired extends ApiException {
+  VerificationRequired(super.message, [super.errno]);
+}
+
+/// 解析一次写接口返回体：要求人机验证时返回异常对象，否则返回 null。
+///
+/// m.weibo.cn 的通用拦截器认的是 `error_type === 'captcha'`（`msg` 是提示文案），
+/// 老接口则直接回「请完成验证」这类 `msg`，两种都收进来。
+VerificationRequired? parseVerificationRequired(Map<String, dynamic> root) {
+  if (root.intOf('ok', 0) == 1) return null;
+  final message = firstNonEmpty([root.str('msg'), root.str('title')]);
+  final type = root.str('error_type').trim().toLowerCase();
+  if (type != 'captcha') {
+    // 有些成功响应只回 `data` 不写 `ok`；只有明确要求验证的文案才算。
+    if (root.has('data') || !message.contains('验证')) return null;
+  }
+  return VerificationRequired(
+    message.isEmpty ? '请完成验证' : message,
+    root.str('errno'),
+  );
+}
+
 /// m.weibo.cn「我的收藏」容器：网页版 / 官方客户端里真正收藏过的微博。
 /// 收藏列表：`containerid=230267` 实测只回「这里还没有内容」，现在走 weibo.com 的 ajax。
 const _favoriteListUrl = 'https://weibo.com/ajax/favorites/all_fav';
@@ -492,6 +517,7 @@ class Repo extends ChangeNotifier {
 
   Future<void> logout() async {
     await resetAccountCaches(clearSnapshotsAndScrolls: true);
+    store.clearFeedSnapshots();
     store.clearSession();
     session = null;
     _notify();
@@ -2166,26 +2192,36 @@ class Repo extends ChangeNotifier {
     String uid, {
     required bool follow,
     User? user,
+    String captchaCode = '',
   }) async {
     final cookie = _loginCookie();
     final url = follow
         ? 'https://m.weibo.cn/api/friendships/create'
         : 'https://m.weibo.cn/api/friendships/destory';
+    Map<String, String> form(String st) => {
+      'uid': uid,
+      'st': st,
+      if (captchaCode.trim().isNotEmpty) '_code': captchaCode.trim(),
+    };
     var st = await this.st();
-    var root = await Api.post(url, {'uid': uid, 'st': st}, cookie: cookie, st: st);
+    var root = await Api.post(url, form(st), cookie: cookie, st: st);
     if (!root.has('data') &&
         root.intOf('ok', 0) != 1 &&
         root.str('msg').toLowerCase().contains('st')) {
       st = (await config(force: true)).st;
       root = await Api.post(
         url,
-        {'uid': uid, 'st': st},
+        form(st),
         cookie: cookie,
         st: st,
       );
     }
+    final verify = parseVerificationRequired(root);
+    if (verify != null) throw verify;
     final ok = root.has('data') || root.intOf('ok', 0) == 1;
-    if (!ok) throw ApiException(root.str('msg', '操作失败'));
+    if (!ok) {
+      throw ApiException(root.str('msg', '操作失败'), root.str('errno'));
+    }
     if (follow) {
       _ensureTaggedLoaded();
       final known = user ?? _taggedUsers[uid];
@@ -2207,6 +2243,9 @@ class Repo extends ChangeNotifier {
     _notify();
     return true;
   }
+
+  /// 微博的图片验证码：拿当前登录态去取，界面上显示后让用户输入。
+  Future<List<int>> captchaImage() => Api.captchaImage(_loginCookie());
 
   Future<bool> comment(String id, String mid, String text) async {
     final ok = await _postOk(

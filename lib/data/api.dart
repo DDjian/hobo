@@ -277,6 +277,46 @@ class Api {
     throw ApiException('下载失败');
   }
 
+  /// 微博的图片验证码（`error_type:captcha` 且没有走易盾弹层时用）。
+  /// 必须和触发风控的那次请求共用同一份登录 Cookie，服务端按会话认这张图；
+  /// 输入结果后作为 `_code` 随原请求一起重发。
+  static Future<List<int>> captchaImage(String? cookie) async {
+    final target =
+        'https://m.weibo.cn/api/captcha/show?t=${DateTime.now().millisecondsSinceEpoch}';
+    final response = await _send(
+      target,
+      headers: {
+        ..._weiboHeaders(cookie),
+        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+      },
+      responseType: ResponseType.bytes,
+    );
+    final status = response.statusCode ?? 0;
+    final contentType = response.headers.value('content-type') ?? '';
+    final data = response.data;
+    final bytes = data is List<int>
+        ? data
+        : (data is List ? data.cast<int>() : const <int>[]);
+    if (status < 200 || status >= 300) {
+      throw ApiHttpException(status, '');
+    }
+    // 会话里没有待验证的请求时接口回的是 JSON（ok:0），别把报错当图片画。
+    var first = 0;
+    while (first < bytes.length &&
+        (bytes[first] == 0x20 || bytes[first] == 0x0A || bytes[first] == 0x0D)) {
+      first++;
+    }
+    final jsonBody = first + 1 < bytes.length &&
+        bytes[first] == 0x7B &&
+        bytes[first + 1] == 0x22;
+    if (bytes.isEmpty ||
+        contentType.toLowerCase().contains('json') ||
+        jsonBody) {
+      throw ApiException('验证码加载失败，请稍后再试');
+    }
+    return bytes;
+  }
+
   /// 下载视频到本地临时文件：大文件走流式写盘，不整段进内存。
   static Future<int> downloadToFile(
     String target,

@@ -33,6 +33,7 @@ class CommentTile extends StatelessWidget {
     this.onOpenReplies,
     this.onLongPress,
     this.nested = false,
+    this.showReplies = true,
     this.style = CommentStyle.card,
     this.spacing = 1,
   });
@@ -56,6 +57,12 @@ class CommentTile extends StatelessWidget {
   final VoidCallback? onOpenReplies;
   final VoidCallback? onLongPress;
   final bool nested;
+
+  /// 一级评论是否内联楼中楼预览 /「查看全部 N 条回复」入口。
+  ///
+  /// 楼中楼整页顶部的那条原评论要关掉它：整页下面就是
+  /// 「全部回复」列表，预览里的那几条回复会在页面上再出现一遍。
+  final bool showReplies;
 
   /// 一级评论的排版；楼中楼里的单条回复固定用小卡片。
   final CommentStyle style;
@@ -158,7 +165,7 @@ class CommentTile extends StatelessWidget {
                 children: [
                   _nameRow(context, showMeta: false, nameStyle: nameStyle),
                   SizedBox(height: 5 * spacing),
-                  _content(context, bodyStyle: bodyStyle, showReplies: false),
+                  _content(context, bodyStyle: bodyStyle, inlineReplies: false),
                   SizedBox(height: 6 * spacing),
                   Row(
                     children: [
@@ -192,7 +199,8 @@ class CommentTile extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (replyTotal > 0 || comment.replies.isNotEmpty) ...[
+                  if (showReplies &&
+                      (replyTotal > 0 || comment.replies.isNotEmpty)) ...[
                     SizedBox(height: 8 * spacing),
                     // 与卡片样式同一份楼中楼预览：最多三行回复 +「查看全部 N 条回复」。
                     // 只拉到计数、还没拉到预览时，退回原来那条「查看全部」横条。
@@ -316,7 +324,7 @@ class CommentTile extends StatelessWidget {
   Widget _content(
     BuildContext context, {
     TextStyle? bodyStyle,
-    bool showReplies = true,
+    bool inlineReplies = true,
   }) {
     final scheme = context.colorScheme;
     final style =
@@ -364,7 +372,10 @@ class CommentTile extends StatelessWidget {
             ),
           ),
         ],
-        if (showReplies && !nested && comment.replies.isNotEmpty) ...[
+        if (showReplies &&
+            inlineReplies &&
+            !nested &&
+            comment.replies.isNotEmpty) ...[
           const SizedBox(height: 8),
           _ReplyBlock(
             replies: comment.replies,
@@ -373,6 +384,7 @@ class CommentTile extends StatelessWidget {
             onOpenReplies: onOpenReplies,
           ),
         ] else if (showReplies &&
+            inlineReplies &&
             !nested &&
             comment.replyCount > 0 &&
             onOpenReplies != null) ...[
