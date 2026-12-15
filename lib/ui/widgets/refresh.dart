@@ -14,6 +14,7 @@ class HoboRefresh extends StatefulWidget {
     required this.onRefresh,
     required this.child,
     this.topInset = 0,
+    this.refreshing = false,
   });
 
   final Future<void> Function() onRefresh;
@@ -21,6 +22,9 @@ class HoboRefresh extends StatefulWidget {
 
   /// 指示器落点：列表内容顶部留白（顶栏高度），免得被顶栏盖住。
   final double topInset;
+
+  /// 外部触发的刷新态（如点击底栏「微博」回顶刷新）：无需下拉手势也会浮出旋转药丸。
+  final bool refreshing;
 
   @override
   State<HoboRefresh> createState() => _HoboRefreshState();
@@ -55,6 +59,17 @@ class _HoboRefreshState extends State<HoboRefresh>
   void initState() {
     super.initState();
     _settle.addListener(_tick);
+    if (widget.refreshing) {
+      _pull = _hold;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HoboRefresh oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshing != oldWidget.refreshing && !_refreshing) {
+      _animateTo(widget.refreshing ? _hold : 0);
+    }
   }
 
   @override
@@ -86,7 +101,7 @@ class _HoboRefreshState extends State<HoboRefresh>
   }
 
   void _onPointerDown(PointerDownEvent event) {
-    if (_refreshing || _pointer != null) return;
+    if (_refreshing || widget.refreshing || _pointer != null) return;
     _pointer = event.pointer;
     _tracking = _atTop;
     _startY = event.position.dy;
@@ -133,9 +148,10 @@ class _HoboRefreshState extends State<HoboRefresh>
 
   @override
   Widget build(BuildContext context) {
+    final active = _refreshing || widget.refreshing;
     final progress = (_pull / _threshold).clamp(0.0, 1.0);
-    final shown = _refreshing ? 1.0 : progress;
-    final visible = _pull > 0.5 || _refreshing;
+    final shown = active ? 1.0 : progress;
+    final visible = _pull > 0.5 || active;
     return Stack(
       children: [
         Positioned.fill(
@@ -172,7 +188,7 @@ class _HoboRefreshState extends State<HoboRefresh>
                         shadows: dockShadows(context.colorScheme),
                         shape: AppShape.full,
                       ),
-                      child: _refreshing
+                      child: active
                           ? const ActivityIndicator(size: 16)
                           : GlyphIcon(
                               HoboGlyphs.refresh,

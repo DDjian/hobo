@@ -4,6 +4,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../../data/image_disk_cache.dart';
+import '../../data/models.dart';
 import '../../data/repo.dart';
 
 /// 微博的图片。附件域名（`attachment.api.weibo.com`）不带 cookie 直接 403，
@@ -179,6 +180,80 @@ class MemberBadge extends StatelessWidget {
           height: 1.2,
           fontWeight: FontWeight.w700,
           color: Color(0xFF3B2400),
+        ),
+      ),
+    );
+  }
+}
+
+/// 铁粉 / 金粉 / 钻粉头衔标识：原生胶囊绘制，深浅主题自适应、无网络图闪烁。
+class FanBadgeChip extends StatelessWidget {
+  const FanBadgeChip({
+    super.key,
+    required this.badge,
+    this.compact = false,
+  });
+
+  final FanBadge badge;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.colorScheme.brightness == Brightness.dark;
+    final (bg, border, fg) = switch (badge.tier) {
+      FanTier.iron => dark
+          ? (
+              const Color(0xFF3B1E16),
+              const Color(0x55FF8763),
+              const Color(0xFFFF9A7B),
+            )
+          : (
+              const Color(0xFFFFEDE6),
+              const Color(0x40DF532C),
+              const Color(0xFFC93D19),
+            ),
+      FanTier.gold => dark
+          ? (
+              const Color(0xFF362809),
+              const Color(0x55F2C14E),
+              const Color(0xFFF6CB62),
+            )
+          : (
+              const Color(0xFFFFF4D6),
+              const Color(0x47D99B16),
+              const Color(0xFFA26800),
+            ),
+      FanTier.diamond => dark
+          ? (
+              const Color(0xFF142544),
+              const Color(0x5575AAFF),
+              const Color(0xFF8CB9FF),
+            )
+          : (
+              const Color(0xFFE8F1FF),
+              const Color(0x403E7BFA),
+              const Color(0xFF2155C4),
+            ),
+    };
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 4 : 5,
+        vertical: 1,
+      ),
+      decoration: ShapeDecoration(
+        color: bg,
+        shape: AppShape.xs.copyWith(
+          side: BorderSide(color: border, width: 0.7),
+        ),
+      ),
+      child: Text(
+        badge.label,
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: compact ? 8.5 : 9.5,
+          height: 1.15,
+          fontWeight: FontWeight.w600,
+          color: fg,
         ),
       ),
     );

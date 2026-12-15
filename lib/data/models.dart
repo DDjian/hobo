@@ -4,12 +4,177 @@
 /// 转发/投票的拆解方式都保持一致，UI 只消费这里的结果。
 library;
 
+import 'dart:math' as math;
+
 import 'html_text.dart';
 import 'json.dart';
 import 'links.dart';
 import 'super_topic_id.dart';
 
 enum Membership { none, vip, svip }
+
+/// 微博博主铁粉亲密度档位：铁粉（1）/ 金粉（2）/ 钻粉（3）。
+enum FanTier {
+  iron('铁粉'),
+  gold('金粉'),
+  diamond('钻粉');
+
+  const FanTier(this.label);
+
+  final String label;
+}
+
+/// 铁粉 / 金粉 / 钻粉头衔标识（来自评论区 `comment_badge` 或 `user.fansIcon`）。
+class FanBadge {
+  const FanBadge({
+    required this.tier,
+    this.level = 0,
+    this.iconUrl = '',
+  });
+
+  final FanTier tier;
+
+  /// 档位内等级（铁粉 1~5、金粉 1~4、钻粉 1~4）；0 表示未细分等级。
+  final int level;
+  final String iconUrl;
+
+  /// 展示文案：如「铁粉」「铁粉3」「金粉2」「钻粉4」。
+  String get label => level > 0 ? '${tier.label}$level' : tier.label;
+
+  Map<String, dynamic> toJson() => {
+    'tier': tier.index + 1,
+    'level': level,
+    if (iconUrl.isNotEmpty) 'icon_url': iconUrl,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is FanBadge && other.tier == tier && other.level == level;
+
+  @override
+  int get hashCode => Object.hash(tier, level);
+}
+
+final _fanTypeLevelPattern = RegExp(r'^(\d+)_(\d+)$');
+final _bigFanUrlPattern = RegExp(r'bigfan(\d+)(?:_(\d+))?', caseSensitive: false);
+final _loyalFansUrlPattern = RegExp(r'loyal_fans[_-]?(\d+)', caseSensitive: false);
+final _digitsPattern = RegExp(r'(\d+)');
+
+FanTier? _fanTierOf(int code) => switch (code) {
+  1 => FanTier.iron,
+  2 => FanTier.gold,
+  3 => FanTier.diamond,
+  _ => null,
+};
+
+FanBadge? _parseFanTierAndLevel({
+  String typeAndLevel = '',
+  String iconUrl = '',
+  String name = '',
+  int? rawTier,
+  int? rawLevel,
+}) {
+  if (rawTier != null) {
+    final tier = _fanTierOf(rawTier);
+    if (tier != null) {
+      return FanBadge(
+        tier: tier,
+        level: (rawLevel ?? 0).clamp(0, 20),
+        iconUrl: iconUrl,
+      );
+    }
+  }
+  final tlMatch = _fanTypeLevelPattern.firstMatch(typeAndLevel.trim());
+  if (tlMatch != null) {
+    final tier = _fanTierOf(int.tryParse(tlMatch[1]!) ?? 0);
+    final level = int.tryParse(tlMatch[2]!) ?? 0;
+    if (tier != null) {
+      return FanBadge(tier: tier, level: level.clamp(0, 20), iconUrl: iconUrl);
+    }
+  }
+  final urlMatch = _bigFanUrlPattern.firstMatch(iconUrl);
+  if (urlMatch != null) {
+    final tier = _fanTierOf(int.tryParse(urlMatch[1]!) ?? 0);
+    final level = int.tryParse(urlMatch[2] ?? '') ?? 0;
+    if (tier != null) {
+      return FanBadge(tier: tier, level: level.clamp(0, 20), iconUrl: iconUrl);
+    }
+  }
+  final loyalMatch = _loyalFansUrlPattern.firstMatch(iconUrl);
+  if (loyalMatch != null) {
+    final tier = _fanTierOf(int.tryParse(loyalMatch[1]!) ?? 1) ?? FanTier.iron;
+    return FanBadge(tier: tier, iconUrl: iconUrl);
+  }
+  final cleanName = name.trim();
+  if (cleanName.contains('钻粉')) {
+    final level = int.tryParse(_digitsPattern.firstMatch(cleanName)?[1] ?? '') ?? 0;
+    return FanBadge(tier: FanTier.diamond, level: level.clamp(0, 20), iconUrl: iconUrl);
+  }
+  if (cleanName.contains('金粉')) {
+    final level = int.tryParse(_digitsPattern.firstMatch(cleanName)?[1] ?? '') ?? 0;
+    return FanBadge(tier: FanTier.gold, level: level.clamp(0, 20), iconUrl: iconUrl);
+  }
+  if (cleanName.contains('铁粉') || cleanName.toLowerCase() == 'loyal_fans') {
+    final level = int.tryParse(_digitsPattern.firstMatch(cleanName)?[1] ?? '') ?? 0;
+    return FanBadge(tier: FanTier.iron, level: level.clamp(0, 20), iconUrl: iconUrl);
+  }
+  return null;
+}
+
+/// 解析 `user.fansIcon`（桌面端 `buildComments` 等接口下发）：
+/// 未点亮（`lighting == false`）的粉丝牌不是有效铁粉，必须忽略。
+FanBadge? parseFanBadgeFromIcon(Map<String, dynamic>? icon) {
+  if (icon == null) return null;
+  // 本地缓存序列化形态 `{tier, level, icon_url}`。
+  if (icon.has('tier')) {
+    return _parseFanTierAndLevel(
+      rawTier: icon.intOf('tier'),
+      rawLevel: icon.intOf('level'),
+      iconUrl: icon.str('icon_url'),
+    );
+  }
+  if (icon.has('lighting') && !icon.boolean('lighting')) return null;
+  final name = icon.str('name').trim();
+  final iconUrl = firstNonEmpty([icon.str('icon_url'), icon.str('pic_url')]);
+  final typeAndLevel = icon.str('type_and_level');
+  final isLit = icon.boolean('lighting');
+  if (!isLit && name.isEmpty && typeAndLevel.isEmpty) return null;
+  return _parseFanTierAndLevel(
+    typeAndLevel: typeAndLevel,
+    iconUrl: iconUrl,
+    name: name,
+  );
+}
+
+/// 解析评论对象里的 `comment_badge[]`（移动端 `hotflow` / `hotFlowChild` 下发）。
+FanBadge? parseFanBadgeFromCommentBadges(List<dynamic>? badges) {
+  if (badges == null || badges.isEmpty) return null;
+  for (final raw in badges) {
+    final o = jObj(raw);
+    if (o == null) continue;
+    final name = o.str('name').trim();
+    final picUrl = firstNonEmpty([o.str('pic_url'), o.str('icon_url')]);
+    final typeAndLevel = o.str('type_and_level');
+    final ext = o.obj('actionlog')?.str('ext') ?? '';
+    final isFans =
+        name.toLowerCase() == 'loyal_fans' ||
+        name.contains('铁粉') ||
+        name.contains('金粉') ||
+        name.contains('钻粉') ||
+        picUrl.toLowerCase().contains('bigfan') ||
+        picUrl.toLowerCase().contains('loyal_fans') ||
+        ext.contains('status:fans') ||
+        _fanTypeLevelPattern.hasMatch(typeAndLevel.trim());
+    if (!isFans) continue;
+    final parsed = _parseFanTierAndLevel(
+      typeAndLevel: typeAndLevel,
+      iconUrl: picUrl,
+      name: name,
+    );
+    if (parsed != null) return parsed;
+  }
+  return null;
+}
 
 /// 主页上的两种关系列表：关注了谁、谁在关注。
 enum RelationKind { following, followers }
@@ -32,6 +197,7 @@ class User {
     this.mbtype = 0,
     this.mbrank = 0,
     this.svip = false,
+    this.fanBadge,
   });
 
   final String id;
@@ -57,6 +223,9 @@ class User {
   final int mbrank;
   final bool svip;
 
+  /// 博主视角下的铁粉 / 金粉 / 钻粉头衔标识（如 `user.fansIcon`）。
+  final FanBadge? fanBadge;
+
   Membership get membership {
     if (mbtype <= 2 || mbrank <= 0) return Membership.none;
     return svip ? Membership.svip : Membership.vip;
@@ -75,6 +244,7 @@ class User {
     int? statuses,
     List<String>? covers,
     bool? specialFollow,
+    FanBadge? fanBadge,
   }) {
     return User(
       id: id,
@@ -93,6 +263,7 @@ class User {
       mbtype: mbtype,
       mbrank: mbrank,
       svip: svip,
+      fanBadge: fanBadge ?? this.fanBadge,
     );
   }
 
@@ -112,11 +283,12 @@ class User {
     'mbtype': mbtype,
     'mbrank': mbrank,
     'svip': svip ? 1 : 0,
+    if (fanBadge != null) 'fansIcon': fanBadge!.toJson(),
   };
 
   static User? from(Map<String, dynamic>? o) {
     if (o == null) return null;
-    final id = o.str('id');
+    final id = firstNonEmpty([o.str('idstr'), o.str('id')]);
     if (id.isEmpty) return null;
     return User(
       id: id,
@@ -143,6 +315,7 @@ class User {
       mbtype: o.intOf('mbtype'),
       mbrank: o.intOf('mbrank'),
       svip: o.intOf('svip') > 0,
+      fanBadge: parseFanBadgeFromIcon(o.obj('fansIcon') ?? o.obj('fans_icon')),
     );
   }
 }
@@ -919,7 +1092,7 @@ class Status {
 
 Status? _parseStatus(Map<String, dynamic>? o, int depth) {
   if (o == null) return null;
-  final id = o.str('id');
+  final id = firstNonEmpty([o.str('idstr'), o.str('id')]);
   if (id.isEmpty) return null;
   final pics = picsOf(o);
   final page = o.obj('page_info');
@@ -1007,9 +1180,42 @@ Status? _parseStatus(Map<String, dynamic>? o, int depth) {
   );
 }
 
+bool _hasDirectVideoFields(Map<String, dynamic>? page) {
+  if (page == null) return false;
+  final media = page.obj('media_info');
+  if (media != null) {
+    if (media.arr('playback_list')?.isNotEmpty ?? false) return true;
+    for (final key in const [
+      'stream_url_hd',
+      'stream_url',
+      'mp4_720p_mp4',
+      'mp4_hd_url',
+      'mp4_sd_url',
+      'mp4_1080p_mp4',
+    ]) {
+      if (media.str(key).trim().isNotEmpty) return true;
+    }
+  }
+  final urls = page.obj('urls');
+  if (urls != null) {
+    for (final key in const [
+      'mp4_1080p_mp4',
+      'mp4_720p_mp4',
+      'mp4_hd_mp4',
+      'mp4_ld_mp4',
+      'hevc_mp4_hd',
+      'stream_url_hd',
+      'stream_url',
+    ]) {
+      if (urls.str(key).trim().isNotEmpty) return true;
+    }
+  }
+  return false;
+}
+
 /// 把 `page_info`（单视频卡片）解析成视频。
 ///
-/// 两条分支：`type/object_type=video` 的视频卡片直接读 `media_info`；
+/// 两条分支：`type/object_type=video|story` 或带 `media_info` 视频流的卡片直接读流地址；
 /// 没有视频流字段但 `page_url` 指向视频页（秒拍 / 外链视频）时退回那个网页地址，
 /// 由播放页引导到内置网页打开。[allowLinkPage] 为 false（本条有配图）时不走第二条。
 VideoInfo? _pageVideo(
@@ -1019,9 +1225,12 @@ VideoInfo? _pageVideo(
   bool allowLinkPage = true,
 }) {
   if (page == null) return null;
-  final type = page.str('type');
-  final objectType = page.str('object_type');
-  if (type == 'video' || objectType == 'video') {
+  final type = page.str('type').toLowerCase();
+  final objectType = page.str('object_type').toLowerCase();
+  if (type == 'video' ||
+      objectType == 'video' ||
+      objectType == 'story' ||
+      _hasDirectVideoFields(page)) {
     return _videoFromPayload(page, id, coverFallback: coverFallback);
   }
   if (!allowLinkPage) return null;
@@ -1179,15 +1388,33 @@ List<StatusMedia> _buildMedia({
 
   void addVideo(VideoInfo video) {
     final coverKey = _picKey(video.cover);
-    final pathKey = video.url.isEmpty ? '' : _mediaPathKey(video.url);
+    final pathKeys = <String>{
+      if (video.url.isNotEmpty) _mediaPathKey(video.url),
+      for (final quality in video.qualities)
+        if (quality.url.isNotEmpty) _mediaPathKey(quality.url),
+    }..removeWhere((k) => k.isEmpty);
     // 同一条视频会在 `pics[]`、`page_info`、`mix_media_info` 里各出现一次：
     // 合成一条，而不是丢掉后面那次 —— 后面那版往往带着标题与多清晰度。
-    final existingAt = (coverKey.isNotEmpty ? videoAtCover[coverKey] : null) ??
-        (pathKey.isNotEmpty ? videoAtPath[pathKey] : null);
+    int? existingAt = coverKey.isNotEmpty ? videoAtCover[coverKey] : null;
+    if (existingAt == null) {
+      for (final key in pathKeys) {
+        final found = videoAtPath[key];
+        if (found != null) {
+          existingAt = found;
+          break;
+        }
+      }
+    }
     if (existingAt != null && existingAt < out.length) {
-      out[existingAt] = StatusMedia.video(
-        _mergeVideo(out[existingAt].video!, video),
-      );
+      final merged = _mergeVideo(out[existingAt].video!, video);
+      out[existingAt] = StatusMedia.video(merged);
+      if (coverKey.isNotEmpty) {
+        seenCovers.add(coverKey);
+        videoAtCover[coverKey] = existingAt;
+      }
+      for (final key in pathKeys) {
+        videoAtPath[key] = existingAt;
+      }
       return;
     }
     if (coverKey.isNotEmpty && seenCovers.contains(coverKey)) return;
@@ -1197,7 +1424,9 @@ List<StatusMedia> _buildMedia({
       seenCovers.add(coverKey);
       videoAtCover[coverKey] = at;
     }
-    if (pathKey.isNotEmpty) videoAtPath[pathKey] = at;
+    for (final key in pathKeys) {
+      videoAtPath[key] = at;
+    }
   }
 
   final mixed = _mixMediaItems(o, id);
@@ -1517,9 +1746,13 @@ _PlaybackEntry _pickDefaultPlayback(List<_PlaybackEntry> entries) {
     });
   final standard = ranked.where((e) => e.shortSide <= 1080).toList();
   final target = standard.isNotEmpty ? standard : ranked;
-  // 同为 >=720p 时优先 H.264，兼容性最好；否则按清晰度取最高。
+  // 同为 >=720p 时优先 H.264，兼容性最好；其次任选一档 H.264，
+  // 避免部分机型/模拟器缺少 HEVC 解码器导致首帧黑屏或播放报错。
   for (final entry in target) {
     if (!entry.isHevc && entry.shortSide >= 720) return entry;
+  }
+  for (final entry in target) {
+    if (!entry.isHevc) return entry;
   }
   return target.first;
 }
@@ -1769,6 +2002,7 @@ class Comment {
     this.region = '',
     this.pics = const [],
     this.status,
+    this.fanBadge,
   });
 
   final String id;
@@ -1798,6 +2032,9 @@ class Comment {
   /// 评论附带的配图。微博的图片评论走 `pic_ids` + `pic_infos`，和正文同一套结构。
   final List<Pic> pics;
 
+  /// 评论者在当前博主下的铁粉 / 金粉 / 钻粉头衔标识。
+  final FanBadge? fanBadge;
+
   String get plainText => stripHtml(textHtml);
 
   Comment copyWith({
@@ -1806,6 +2043,7 @@ class Comment {
     List<Comment>? replies,
     int? replyCount,
     List<Pic>? pics,
+    FanBadge? fanBadge,
   }) {
     return Comment(
       id: id,
@@ -1821,6 +2059,7 @@ class Comment {
       region: region,
       pics: pics ?? this.pics,
       status: status,
+      fanBadge: fanBadge ?? this.fanBadge,
     );
   }
 
@@ -1834,6 +2073,7 @@ class Comment {
     if (o == null) return null;
     final id = firstNonEmpty([o.str('idstr'), o.str('idStr'), o.str('id')]);
     if (id.isEmpty) return null;
+    final rootId = firstNonEmpty([o.str('rootidstr'), o.str('rootid')]);
     final children = depth < 1 ? o.arr('comments') : null;
     final replies = <Comment>[];
     if (children != null) {
@@ -1842,24 +2082,90 @@ class Comment {
         if (parsed != null) replies.add(parsed);
       }
     }
+    Comment? reply;
+    if (depth < 2) {
+      final replyObj = o.obj('reply') ?? o.obj('reply_comment');
+      if (replyObj != null) {
+        final replyId = firstNonEmpty([
+          replyObj.str('idstr'),
+          replyObj.str('idStr'),
+          replyObj.str('id'),
+        ]);
+        // 楼中楼直接回复顶层评论时，buildComments 的 `reply_comment` 指向 rootid 本身；
+        // 只保留「回复楼中另一条子评论」的目标，避免每条子回复都重复写「回复 顶层作者」。
+        final isDirectReplyToRoot =
+            depth >= 1 &&
+            rootId.isNotEmpty &&
+            replyId.isNotEmpty &&
+            replyId == rootId;
+        if (!isDirectReplyToRoot) {
+          reply = from(replyObj, depth: 2);
+        }
+      } else if (depth == 0) {
+        final replyText = o.str('reply_text').trim();
+        if (replyText.isNotEmpty) {
+          reply = Comment(
+            id: o.str('reply_id'),
+            textHtml: replyText,
+          );
+        }
+      }
+    }
+    final user = User.from(o.obj('user'));
+    final fanBadge =
+        parseFanBadgeFromCommentBadges(o.arr('comment_badge')) ??
+        user?.fanBadge;
+    final rawTotal = o.intOf('total_number', replies.length);
     return Comment(
       id: id,
       textHtml: firstNonEmpty([o.str('text'), o.str('text_raw')]),
-      user: User.from(o.obj('user')),
+      user: user,
       createdAt: normalizeWeiboTime(o.str('created_at')),
       likes: o.has('like_count')
           ? o.intOf('like_count')
           : o.intOf('like_counts'),
       liked: o.boolean('liked'),
-      reply: depth < 1 ? from(o.obj('reply'), depth: depth + 1) : null,
+      reply: reply,
       replies: replies,
-      replyCount: o.intOf('total_number', replies.length),
+      replyCount: math.max(rawTotal, replies.length),
       source: stripHtml(o.str('source')),
       region: o.str('region_name'),
       pics: picsOf(o),
       status: withStatus ? Status.from(o.obj('status')) : null,
+      fanBadge: fanBadge,
     );
   }
+}
+
+/// 解析桌面端 `weibo.com/ajax/statuses/buildComments` 返回的一页评论或楼中楼回复。
+CommentPage parseBuildCommentsPage(
+  Map<String, dynamic>? root, {
+  int depth = 0,
+  String cursorPrefix = '',
+}) {
+  if (root == null) return const CommentPage([], '', 0);
+  final arr = root.arr('data') ?? root.obj('data')?.arr('data');
+  final items = <Comment>[];
+  if (arr != null) {
+    for (final raw in arr) {
+      final comment = Comment.from(jObj(raw), depth: depth);
+      if (comment != null) items.add(comment);
+    }
+  }
+  final rawMax = firstNonEmpty([
+    root.str('max_id_str'),
+    root.str('max_id'),
+    root.obj('data')?.str('max_id_str') ?? '',
+    root.obj('data')?.str('max_id') ?? '',
+  ]);
+  final nextMax = (rawMax.isEmpty || rawMax == '0')
+      ? ''
+      : (cursorPrefix.isEmpty ? rawMax : '$cursorPrefix$rawMax');
+  final maxIdType = root.has('max_id_type')
+      ? root.intOf('max_id_type')
+      : (root.obj('data')?.intOf('max_id_type') ?? 0);
+  final total = depth > 0 ? root.intOf('total_number') : 0;
+  return CommentPage(items, nextMax, maxIdType, total > 0 ? total : 0);
 }
 
 class FeedPage {
@@ -2323,6 +2629,7 @@ class Account {
     required this.cookie,
     this.gsid = '',
     this.gsidAt = 0,
+    this.cookies = const {},
   });
 
   final String uid;
@@ -2333,13 +2640,39 @@ class Account {
   /// 客户端登录拿到的会话 id；网页登录的账号为空。
   final String gsid;
   final int gsidAt;
+
+  /// 完整多域 cookie 表（`.weibo.cn` / `.weibo.com` / `passport.weibo.cn`）；
+  /// 老版本只存了单串 [cookie]，此处为空时按 `CookieVault.seed(cookie)` 兜底兼容。
+  final Map<String, String> cookies;
+
+  Account copyWith({
+    String? name,
+    String? avatar,
+    String? cookie,
+    String? gsid,
+    int? gsidAt,
+    Map<String, String>? cookies,
+  }) {
+    return Account(
+      uid: uid,
+      name: name ?? this.name,
+      avatar: avatar ?? this.avatar,
+      cookie: cookie ?? this.cookie,
+      gsid: gsid ?? this.gsid,
+      gsidAt: gsidAt ?? this.gsidAt,
+      cookies: cookies ?? this.cookies,
+    );
+  }
 }
 
 class Draft {
-  const Draft(this.text, this.time);
+  const Draft(this.text, this.time, {this.images = const []});
 
   final String text;
   final int time;
+
+  /// 草稿附带的本地图片路径（持久化在应用数据目录 `draft_images/` 下）。
+  final List<String> images;
 }
 
 class HistoryItem {
@@ -2423,12 +2756,21 @@ bool isPromotedStatus(Map<String, dynamic> o) {
   return mark.contains('reallog_mark_ad') || mark.contains('WeiboAD');
 }
 
-List<Status> statusesOf(List<dynamic>? arr) {
+bool _shouldSkipPromoted(Map<String, dynamic> o, String? allowPromotedUid) {
+  if (!isPromotedStatus(o)) return false;
+  if (allowPromotedUid == null || allowPromotedUid.isEmpty) return true;
+  final user = o.obj('user');
+  final authorId = firstNonEmpty([user?.str('idstr') ?? '', user?.str('id') ?? '']);
+  // 博主主页里博主自己发的商业/粉丝头条博也会带推广 mark，本人主页不该隐藏。
+  return authorId != allowPromotedUid;
+}
+
+List<Status> statusesOf(List<dynamic>? arr, {String? allowPromotedUid}) {
   if (arr == null) return const [];
   final items = <Status>[];
   for (final item in arr) {
     final o = jObj(item);
-    if (o == null || isPromotedStatus(o)) continue;
+    if (o == null || _shouldSkipPromoted(o, allowPromotedUid)) continue;
     final status = Status.from(o);
     if (status != null) items.add(status);
   }
@@ -2462,33 +2804,74 @@ List<HotItem> parseHotItems(Map<String, dynamic>? root) {
   return out;
 }
 
-/// 时间线卡片 → 微博列表（`cards[].mblog` 与 `card_group[].mblog` 都认）。
-FeedPage parseCards(Map<String, dynamic>? root) {
+/// 时间线卡片 → 微博列表（`cards[].mblog` 与任意层级 `card_group[].mblog` 都认）。
+///
+/// `cardlistInfo` 优先取 `since_id`；部分博主主页接口只回 `page`（如 `page: 2`）
+/// 而不给 `since_id`，此时返回 `page:N` 游标，避免第一页就误判到底。
+FeedPage parseCards(
+  Map<String, dynamic>? root, {
+  String? allowPromotedUid,
+  int currentPage = 1,
+}) {
   final data = root?.obj('data');
   final items = <Status>[];
-  final cards = data?.arr('cards');
-  if (cards != null) {
-    for (final card in cards) {
-      final o = jObj(card);
+  final seen = <String>{};
+
+  void collect(List<dynamic>? list, int depth) {
+    if (list == null || depth > 4) return;
+    for (final entry in list) {
+      final o = jObj(entry);
       if (o == null) continue;
       final mblog = o.obj('mblog');
-      if (mblog != null && !isPromotedStatus(mblog)) {
+      if (mblog != null && !_shouldSkipPromoted(mblog, allowPromotedUid)) {
         final status = Status.from(mblog);
-        if (status != null) items.add(status);
+        if (status != null && seen.add(status.id)) items.add(status);
       }
       final group = o.arr('card_group');
-      if (group != null) {
-        for (final item in group) {
-          final inner = jObj(item)?.obj('mblog');
-          if (inner == null || isPromotedStatus(inner)) continue;
-          final status = Status.from(inner);
-          if (status != null) items.add(status);
-        }
-      }
+      if (group != null) collect(group, depth + 1);
     }
   }
-  final since = data?.obj('cardlistInfo')?.str('since_id') ?? '';
-  return FeedPage(items, since.isEmpty ? null : since);
+
+  collect(data?.arr('cards'), 0);
+  final info = data?.obj('cardlistInfo');
+  final since = info?.str('since_id') ?? '';
+  String? cursor;
+  if (since.isNotEmpty && since != '0') {
+    cursor = since;
+  } else {
+    final nextPage = info?.intOf('page', 0) ?? 0;
+    if (items.isNotEmpty && nextPage > currentPage) {
+      cursor = 'page:$nextPage';
+    }
+  }
+  return FeedPage(items, cursor);
+}
+
+/// 解析桌面端博主主页接口 `weibo.com/ajax/statuses/mymblog` 的一页数据。
+///
+/// 相比移动端旧接口 `107603`，桌面端返回的列表更完整、每页条数更多，且自带稳定的
+/// `since_id` 游标（编码为 `desktop:<page>:<since_id>` 供翻页续拉）。
+FeedPage parseDesktopUserStatuses(
+  Map<String, dynamic>? root, {
+  required String uid,
+  required int page,
+  String? currentSinceId,
+}) {
+  final data = root?.obj('data');
+  if (data == null) return const FeedPage([], null, hasMore: false);
+  final rawList = data.arr('list');
+  final items = statusesOf(rawList, allowPromotedUid: uid);
+  final nextSince = data.str('since_id').trim();
+  final hasMore =
+      (rawList?.isNotEmpty ?? false) &&
+      nextSince.isNotEmpty &&
+      nextSince != '0' &&
+      nextSince != (currentSinceId ?? '').trim();
+  return FeedPage(
+    items,
+    hasMore ? 'desktop:${page + 1}:$nextSince' : null,
+    hasMore: hasMore,
+  );
 }
 
 /// 用户搜索结果：用户挂在 `cards[].card_group[].user`，简介/粉丝数可能只在 desc 上。

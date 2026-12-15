@@ -299,6 +299,10 @@ class CommentTile extends StatelessWidget {
                 const SizedBox(width: 4),
                 MemberBadge(svip: user.membership == Membership.svip),
               ],
+              if ((comment.fanBadge ?? user?.fanBadge) case final fanBadge?) ...[
+                const SizedBox(width: 4),
+                FanBadgeChip(badge: fanBadge, compact: nested),
+              ],
               if (_isAuthor) ...[
                 const SizedBox(width: 6),
                 const _AuthorBadge(),
@@ -663,6 +667,19 @@ class _ReplyBlock extends StatelessWidget {
                                     style: nameStyle.copyWith(
                                       fontSize:
                                           (nameStyle.fontSize ?? 14) * 0.82,
+                                    ),
+                                  ),
+                                if ((replies[i].fanBadge ??
+                                        replies[i].user?.fanBadge)
+                                    case final subBadge?)
+                                  WidgetSpan(
+                                    alignment: PlaceholderAlignment.middle,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 4),
+                                      child: FanBadgeChip(
+                                        badge: subBadge,
+                                        compact: true,
+                                      ),
                                     ),
                                   ),
                                 if (replies[i].reply?.user?.name.isNotEmpty ==

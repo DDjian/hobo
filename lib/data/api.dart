@@ -49,6 +49,23 @@ class ApiHttpException implements Exception {
   String toString() => 'HTTP $code';
 }
 
+/// 视频直链预检结果：通过极轻量的 `Range: bytes=0-1` 探测提前识别已过期 / 403 / 404
+/// 或错误页，并把跳转中的微博/新浪系 `http://` 升级为 `https://`，避免 ExoPlayer
+/// 对每个失效地址卡住数秒重试。
+class VideoProbeResult {
+  const VideoProbeResult({
+    required this.ok,
+    required this.finalUrl,
+    this.statusCode = 0,
+    this.shouldSkip = false,
+  });
+
+  final bool ok;
+  final String finalUrl;
+  final int statusCode;
+  final bool shouldSkip;
+}
+
 class Api {
   Api._();
 
@@ -67,12 +84,21 @@ class Api {
 
   static final Dio _dio = _build(followRedirects: true);
   static final Dio _noRedirect = _build(followRedirects: false);
+  static final Dio _probeDio = _build(
+    followRedirects: false,
+    connectTimeout: const Duration(seconds: 4),
+    receiveTimeout: const Duration(seconds: 4),
+  );
 
-  static Dio _build({required bool followRedirects}) {
+  static Dio _build({
+    required bool followRedirects,
+    Duration connectTimeout = const Duration(seconds: 15),
+    Duration receiveTimeout = const Duration(seconds: 25),
+  }) {
     final dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 25),
+        connectTimeout: connectTimeout,
+        receiveTimeout: receiveTimeout,
         sendTimeout: const Duration(seconds: 60),
         followRedirects: followRedirects,
         validateStatus: (_) => true,
@@ -112,7 +138,9 @@ class Api {
 
   static String url(String base, [Map<String, String?> params = const {}]) {
     final uri = Uri.parse(base);
-    final merged = <String, String>{};
+    // 保留 base 里原本带的查询参数（例如 trendtop?containerid=102803_2222），
+    // 再用 params 覆盖或追加，避免把原有参数静默清空。
+    final merged = Map<String, String>.from(uri.queryParameters);
     for (final entry in params.entries) {
       final value = entry.value;
       if (value != null) merged[entry.key] = value;
@@ -323,12 +351,13 @@ class Api {
     File file, {
     String? cookie,
     String referer = 'https://m.weibo.cn/',
+    String userAgent = webUa,
     void Function(int received, int total)? onProgress,
   }) async {
     final response = await _dio.download(
       target,
       file.path,
-      options: Options(headers: _mediaHeaders(cookie, referer)),
+      options: Options(headers: _mediaHeaders(cookie, referer, userAgent)),
       onReceiveProgress: onProgress,
     );
     final status = response.statusCode ?? 0;
@@ -339,8 +368,141 @@ class Api {
     return file.existsSync() ? file.lengthSync() : 0;
   }
 
-  static Map<String, String> _mediaHeaders(String? cookie, String referer) => {
-    'User-Agent': webUa,
+  static const _httpsMediaHosts = <String>[
+    'weibocdn.com',
+    'sinaimg.cn',
+    'weibo.com',
+    'weibo.cn',
+    'miaopai.com',
+  ];
+
+  static String _upgradeMediaHttps(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('//')) return 'https:$trimmed';
+    if (!trimmed.toLowerCase().startsWith('http://')) return trimmed;
+    final host = Uri.tryParse(trimmed)?.host.toLowerCase() ?? '';
+    if (_httpsMediaHosts.any((h) => host == h || host.endsWith('.$h'))) {
+      return 'https://${trimmed.substring(7)}';
+    }
+    return trimmed;
+  }
+
+  /// 轻量预检视频直链：发 2 字节 Range 请求，最多跟 4 跳重定向并把微博/新浪系明文
+  /// 跳转升为 HTTPS，用于提前筛掉已过期 / 403 / 404 的失效链接。
+  static Future<VideoProbeResult> probeVideoUrl(
+    String target, {
+    String? cookie,
+    String referer = 'https://m.weibo.cn/',
+    String userAgent = webUa,
+  }) async {
+    var current = _upgradeMediaHttps(target);
+    for (var hop = 0; hop < 4; hop++) {
+      try {
+        final response = await _probeDio.request<List<int>>(
+          current,
+          options: Options(
+            method: 'GET',
+            headers: {
+              ..._mediaHeaders(cookie, referer, userAgent),
+              'Range': 'bytes=0-1',
+            },
+            responseType: ResponseType.bytes,
+          ),
+        );
+        final status = response.statusCode ?? 0;
+        if (status == 301 ||
+            status == 302 ||
+            status == 303 ||
+            status == 307 ||
+            status == 308) {
+          final location = response.headers.value('location')?.trim() ?? '';
+          if (location.isEmpty) {
+            return VideoProbeResult(
+              ok: false,
+              finalUrl: current,
+              statusCode: status,
+              shouldSkip: false,
+            );
+          }
+          final baseUri = Uri.tryParse(current);
+          final resolved =
+              location.toLowerCase().startsWith('http://') ||
+                  location.toLowerCase().startsWith('https://') ||
+                  location.startsWith('//')
+              ? location
+              : (baseUri?.resolve(location).toString() ?? location);
+          final next = _upgradeMediaHttps(resolved);
+          if (next == current) {
+            return VideoProbeResult(
+              ok: false,
+              finalUrl: current,
+              statusCode: status,
+              shouldSkip: false,
+            );
+          }
+          current = next;
+          continue;
+        }
+        if (status == 200 || status == 206) {
+          final contentType =
+              (response.headers.value('content-type') ?? '').toLowerCase();
+          if (contentType.contains('text/html') ||
+              contentType.contains('application/json')) {
+            return VideoProbeResult(
+              ok: false,
+              finalUrl: current,
+              statusCode: status,
+              shouldSkip: true,
+            );
+          }
+          return VideoProbeResult(
+            ok: true,
+            finalUrl: current,
+            statusCode: status,
+            shouldSkip: false,
+          );
+        }
+        if (status == 400 ||
+            status == 401 ||
+            status == 403 ||
+            status == 404 ||
+            status == 410) {
+          return VideoProbeResult(
+            ok: false,
+            finalUrl: current,
+            statusCode: status,
+            shouldSkip: true,
+          );
+        }
+        return VideoProbeResult(
+          ok: false,
+          finalUrl: current,
+          statusCode: status,
+          shouldSkip: false,
+        );
+      } on Object {
+        return VideoProbeResult(
+          ok: false,
+          finalUrl: current,
+          statusCode: 0,
+          shouldSkip: false,
+        );
+      }
+    }
+    return VideoProbeResult(
+      ok: false,
+      finalUrl: current,
+      statusCode: 0,
+      shouldSkip: false,
+    );
+  }
+
+  static Map<String, String> _mediaHeaders(
+    String? cookie,
+    String referer, [
+    String userAgent = webUa,
+  ]) => {
+    'User-Agent': userAgent,
     'Referer': referer,
     if (cookie != null && cookie.isNotEmpty) 'Cookie': cookie,
   };
@@ -397,8 +559,21 @@ class Api {
     for (final entry in extra.entries) {
       form.fields.add(MapEntry(entry.key, entry.value));
     }
+    DioMediaType? contentType;
+    try {
+      if (mime.contains('/')) contentType = DioMediaType.parse(mime);
+    } on Object {
+      contentType = null;
+    }
     form.files.add(
-      MapEntry(field, MultipartFile.fromBytes(bytes, filename: fileName)),
+      MapEntry(
+        field,
+        MultipartFile.fromBytes(
+          bytes,
+          filename: fileName,
+          contentType: contentType,
+        ),
+      ),
     );
     return _request(
       target,

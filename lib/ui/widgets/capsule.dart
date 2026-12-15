@@ -135,6 +135,7 @@ class HoboCapsule<T> extends StatefulWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.onReselected,
     this.pageController,
     this.height = 40,
     this.scrollable = false,
@@ -172,6 +173,9 @@ class HoboCapsule<T> extends StatefulWidget {
   final List<(T, String)> segments;
   final T value;
   final ValueChanged<T> onChanged;
+
+  /// 点击当前已选中分段时回调（例如首页分组胶囊再点一次平滑回顶）。
+  final ValueChanged<T>? onReselected;
 
   /// 与页面共用的弹簧控制器：绑上之后滑块与页面是同一个位置值。
   final HoboPagerController? pageController;
@@ -331,6 +335,10 @@ class _HoboCapsuleState<T> extends State<HoboCapsule<T>>
     final option = widget.segments[index].$1;
     if (option == widget.value) {
       _animateToIndex(index);
+      if (widget.onReselected != null) {
+        HapticFeedback.lightImpact();
+        widget.onReselected!(option);
+      }
       return;
     }
     HapticFeedback.selectionClick();

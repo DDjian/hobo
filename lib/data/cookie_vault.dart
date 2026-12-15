@@ -214,7 +214,7 @@ abstract final class CookieVault {
         host.toLowerCase().endsWith(domain.toLowerCase());
   }
 
-  /// 整表灌进 WebView：先清空再逐条设置。原生侧是系统 CookieManager，与 WebView 共用。
+  /// 整表灌进 WebView：先清空再逐条设置（切号 / 登录 / 恢复账号态用）。
   static Future<void> inject(Map<String, String> cookies) async {
     if (!Platform.isAndroid) return;
     try {
@@ -224,8 +224,15 @@ abstract final class CookieVault {
     }
   }
 
-  /// 不动现有 cookie，只把表里的补进去：新建 WebView 时用，避免抹掉登录页刚种下的 SSO cookie。
-  static Future<void> plant(Map<String, String> cookies) => inject(cookies);
+  /// 不动现有 cookie，只把表里的补进去：打开普通站内网页时用，避免抹掉网页自身的 SSO 态。
+  static Future<void> plant(Map<String, String> cookies) async {
+    if (!Platform.isAndroid || cookies.isEmpty) return;
+    try {
+      await _channel.invokeMethod<void>('plant', {'cookies': cookies});
+    } on PlatformException {
+      // 没有原生实现（桌面调试）时静默跳过。
+    }
+  }
 
   /// 按域名把 WebView 现有 cookie 读成表。网页登录完成时落一次。
   static Future<Map<String, String>> readDomains() async {

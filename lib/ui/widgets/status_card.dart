@@ -289,6 +289,10 @@ class _Header extends StatelessWidget {
                       const SizedBox(width: 4),
                       MemberBadge(svip: user.membership == Membership.svip),
                     ],
+                    if (user?.fanBadge case final fanBadge?) ...[
+                      const SizedBox(width: 4),
+                      FanBadgeChip(badge: fanBadge),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 2),

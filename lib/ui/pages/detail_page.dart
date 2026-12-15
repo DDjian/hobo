@@ -109,13 +109,17 @@ class _DetailPageState extends State<DetailPage> {
       }
     });
     try {
+      final prevMaxId = _maxId;
       final page = await repo.comments(
         widget.statusId,
         mid: status?.mid ?? widget.mid,
+        uid: status?.user?.id ?? '',
         sort: sort,
-        maxId: more && sort == CommentSort.hot ? _maxId : null,
+        maxId: more && prevMaxId.isNotEmpty ? prevMaxId : null,
         maxIdType: _maxIdType,
-        page: more && sort == CommentSort.time ? _page + 1 : 1,
+        page: more && sort == CommentSort.time && prevMaxId.isEmpty
+            ? _page + 1
+            : 1,
       );
       if (!mounted || request != _commentsRequest) return;
       var added = page.items.length;
@@ -142,25 +146,30 @@ class _DetailPageState extends State<DetailPage> {
                   : page.items,
             );
         }
-        if (sort == CommentSort.hot) {
+        final usesCursor =
+            sort == CommentSort.hot ||
+            page.maxId.isNotEmpty ||
+            (page.nextPage == 0 && (!more || prevMaxId.isNotEmpty));
+        if (usesCursor) {
           final nextMax = page.maxId;
-          // 游标不往前走就是到底了；一页全是拿过的（热门页本来就重叠）再给一页机会。
+          // 游标不往前走就是到底了；一页全是拿过的（翻页重叠）再给一页机会。
           _end =
               _end ||
               page.items.isEmpty ||
               nextMax.isEmpty ||
-              nextMax == _maxId ||
+              (more && nextMax == prevMaxId) ||
               _dryMore >= 2;
-          _maxId = nextMax.isEmpty ? _maxId : nextMax;
+          _maxId = nextMax.isEmpty ? (more ? prevMaxId : '') : nextMax;
           _maxIdType = page.maxIdType;
         } else {
+          _maxId = '';
           _page = more ? _page + 1 : 1;
           _end = page.nextPage == 0 || page.items.isEmpty || _dryMore >= 2;
         }
       });
       // 这一页里「有回复数、但列表没带楼中楼预览」的评论，补一次预览：
-      // 热门榜通常只在部分评论里内联前几条，补上以后卡片 / 融合两种样式都能直接看到。
-      unawaited(_fillReplyPreviews(page.items));
+      // 热门榜与按时间流都会有部分评论未内联前几条，补上后卡片 / 融合两种样式都能直接看到。
+      unawaited(_fillReplyPreviews(page.items, request));
     } on Object catch (e) {
       if (!mounted || request != _commentsRequest) return;
       if (!more) setState(() => _error = e.toString());
@@ -176,11 +185,12 @@ class _DetailPageState extends State<DetailPage> {
 
   /// 这一页里还没带楼中楼预览的评论（`回复数 > 0` 且 `replies` 为空），
   /// 逐条补一次首屏回复；一次最多补 [maxPreviewFills] 条，别把评论列表打成爬虫。
-  static const maxPreviewFills = 4;
+  static const maxPreviewFills = 6;
   final Set<String> _previewFilled = {};
 
-  Future<void> _fillReplyPreviews(List<Comment> page) async {
+  Future<void> _fillReplyPreviews(List<Comment> page, int request) async {
     final repo = context.read<Repo>();
+    final authorUid = _status?.user?.id ?? '';
     final targets = <Comment>[];
     for (final comment in page) {
       if (targets.length >= maxPreviewFills) break;
@@ -192,21 +202,28 @@ class _DetailPageState extends State<DetailPage> {
     if (targets.isEmpty) return;
     var dirty = false;
     for (final target in targets) {
-      if (!mounted) return;
+      if (!mounted || request != _commentsRequest) return;
       try {
-        final replies = await repo.commentReplies(target.id);
-        if (!mounted) return;
+        final replies = await repo.commentReplies(target.id, uid: authorUid);
+        if (!mounted || request != _commentsRequest) return;
         final preview = replies.items.take(3).toList();
         if (preview.isEmpty) continue;
         final index = _comments.indexWhere((c) => c.id == target.id);
         if (index < 0) continue;
-        _comments[index] = _comments[index].copyWith(replies: preview);
+        final current = _comments[index];
+        final nextTotal = replies.nextPage > current.replyCount
+            ? replies.nextPage
+            : current.replyCount;
+        _comments[index] = current.copyWith(
+          replies: preview,
+          replyCount: nextTotal,
+        );
         dirty = true;
       } on Object {
         // 单条预览失败不影响其它评论，也不弹提示：点进楼中楼还能看全。
       }
     }
-    if (dirty && mounted) setState(() {});
+    if (dirty && mounted && request == _commentsRequest) setState(() {});
   }
 
   void _switchSort(CommentSort sort) {

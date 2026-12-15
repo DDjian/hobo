@@ -55,9 +55,13 @@ class _FeedPageState extends State<FeedPage>
   Repo? _repo;
   Store? _store;
   Timer? _saveTimer;
+  int _seenHomeTopRequests = 0;
   int _seenHomeRequests = 0;
   bool _restoring = false;
+  bool _scrollingToTop = false;
+  int _scrollToTopEpoch = 0;
   String _displayedTabKey = '';
+  String? _nearbySignature;
   double _scrollAccum = 0;
 
   /// 顶栏胶囊与信息流共用的一条弹簧。
@@ -80,6 +84,7 @@ class _FeedPageState extends State<FeedPage>
     if (!identical(chrome, _chrome)) {
       _chrome?.removeListener(_handleChromeCommand);
       _chrome = chrome..addListener(_handleChromeCommand);
+      _seenHomeTopRequests = chrome.homeTopRequests;
       _seenHomeRequests = chrome.homeRequests;
     }
   }
@@ -110,25 +115,67 @@ class _FeedPageState extends State<FeedPage>
     }
   }
 
-  /// 双击底栏「微博」：刷新并回到最新。
+  /// 单击 / 双击底栏「微博」：
+  /// - 单击：不在顶部时立即平滑回顶（不等网络），已在顶部时顺手刷新；
+  /// - 双击：先平滑回顶，到达顶部后再刷新到最新一条（期间浮出顶部刷新药丸）。
   void _handleChromeCommand() {
     final chrome = _chrome;
     if (chrome == null) return;
-    if (chrome.homeRequests != _seenHomeRequests) {
-      _seenHomeRequests = chrome.homeRequests;
+    final wantRefresh = chrome.homeRequests != _seenHomeRequests;
+    final wantTop = chrome.homeTopRequests != _seenHomeTopRequests;
+    _seenHomeRequests = chrome.homeRequests;
+    _seenHomeTopRequests = chrome.homeTopRequests;
+    if (wantRefresh) {
       chrome.setHidden(false);
       unawaited(_refreshToLatest());
+    } else if (wantTop) {
+      chrome.setHidden(false);
+      unawaited(_handleHomeTop());
     }
   }
 
-  Future<void> _scrollToTop() async {
-    final scroll = _scrolls[_activeTabKey];
-    if (scroll == null || !scroll.hasClients) return;
-    await scroll.animateTo(
-      0,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-    );
+  /// 平滑滚回当前栏目顶部。
+  ///
+  /// 深刷几十条以后直接整段 `animateTo(0)` 会沿途构建、解码几十张离屏卡片导致掉帧卡顿；
+  /// 超过约两屏半时先跳过中间离屏段到 1.5 屏处，再以平滑减速曲线一路滑进顶部，
+  /// 返回值表示最终是否确实停在顶部（用户中途手动滑走时返回 false）。
+  Future<bool> _scrollToTop([String? tabKey]) async {
+    final key = tabKey ?? _activeTabKey;
+    final scroll = _scrolls[key];
+    if (scroll == null || !scroll.hasClients) return true;
+    final pixels = scroll.position.pixels;
+    if (pixels <= 1) return true;
+    final epoch = ++_scrollToTopEpoch;
+    _scrollingToTop = true;
+    try {
+      if (MediaQuery.maybeDisableAnimationsOf(context) == true) {
+        scroll.jumpTo(0);
+        return true;
+      }
+      final viewport = scroll.position.viewportDimension > 0
+          ? scroll.position.viewportDimension
+          : 800.0;
+      final jumpThreshold = viewport * 2.2;
+      final springStart = viewport * 1.5;
+      if (pixels > jumpThreshold) {
+        scroll.jumpTo(springStart.clamp(0.0, scroll.position.maxScrollExtent));
+      }
+      final distance = scroll.position.pixels;
+      if (distance <= 1) return true;
+      final durationMs =
+          (220 + (distance / jumpThreshold).clamp(0.0, 1.0) * 160).round();
+      await scroll.animateTo(
+        0,
+        duration: Duration(milliseconds: durationMs),
+        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+      );
+      return mounted &&
+          epoch == _scrollToTopEpoch &&
+          scroll.hasClients &&
+          scroll.position.pixels <= 16;
+    } finally {
+      if (epoch == _scrollToTopEpoch) _scrollingToTop = false;
+    }
   }
 
   /// 当前真正显示的栏目：设置里的栏目被隐藏时会落到可见的第一个。
@@ -136,16 +183,30 @@ class _FeedPageState extends State<FeedPage>
       ? _displayedTabKey
       : (_settings?.feedTabKey ?? '');
 
-  /// 双击底栏「微博」：刷新当前栏目，再回到最新一条。
-  Future<void> _refreshToLatest() async {
+  /// 单击底栏「微博」或当前分组胶囊：滚在下方时立即平滑回顶，已在顶部时刷新。
+  Future<void> _handleHomeTop() async {
     final key = _activeTabKey;
+    final scroll = _scrolls[key];
+    if (scroll != null && scroll.hasClients && scroll.position.pixels > 8) {
+      await _scrollToTop(key);
+      if (mounted) _saveTab(key);
+      return;
+    }
+    await _refreshToLatest(key);
+  }
+
+  /// 双击底栏「微博」/ 发布成功后：先立即平滑回顶（0ms 响应且避免中途替换列表跳帧），
+  /// 到顶后再刷新当前栏目（顶部浮出刷新药丸）。
+  Future<void> _refreshToLatest([String? tabKey]) async {
+    final key = tabKey ?? _activeTabKey;
     final controller = _controllers[key];
     if (controller == null) return;
+    final reachedTop = await _scrollToTop(key);
+    if (!mounted || !reachedTop) return;
     await controller.refresh();
     if (!mounted) return;
     if (controller.error != null) return;
     _clearLastReadMarker(key);
-    await _scrollToTop();
     if (mounted) {
       _snapshotSignatures.remove(key);
       _saveTab(key);
@@ -174,9 +235,8 @@ class _FeedPageState extends State<FeedPage>
   void _handleScroll(double delta, bool atTop) {
     _scheduleSave();
     final chrome = _chrome;
-    // 冷启动恢复位置也是一次 jumpTo，别把它当成用户下滑，否则顶栏和底栏
-    // 一进 App 就藏起来。
-    if (chrome == null || _restoring) return;
+    // 冷启动恢复位置或程序回顶也是一次滚动，别把它当成用户下滑而藏起顶栏和底栏。
+    if (chrome == null || _restoring || _scrollingToTop) return;
     if (atTop) {
       _scrollAccum = 0;
       chrome.setHidden(false);
@@ -313,16 +373,15 @@ class _FeedPageState extends State<FeedPage>
           );
         case FeedTabItem.nearby:
           return FeedController(
-            (cursor, {required force}) => repo.nearby(
-              context.read<Settings>().nearbyCustom
-                  ? '${context.read<Settings>().nearbyPlaceLat}'
-                  : '31.23',
-              context.read<Settings>().nearbyCustom
-                  ? '${context.read<Settings>().nearbyPlaceLon}'
-                  : '121.47',
-              maxId: cursor,
-              force: force,
-            ),
+            (cursor, {required force}) {
+              final s = context.read<Settings>();
+              return repo.nearby(
+                s.nearbyCustom ? '${s.nearbyPlaceLat}' : '31.2304',
+                s.nearbyCustom ? '${s.nearbyPlaceLon}' : '121.4737',
+                maxId: cursor,
+                force: force,
+              );
+            },
           );
         case FeedTabItem.group:
           final gid = selection.group?.gid ?? '';
@@ -495,13 +554,40 @@ class _FeedPageState extends State<FeedPage>
   Widget build(BuildContext context) {
     // visibleFeedTabs 每次返回新的 Set.unmodifiable 视图，转成值相等的字符串签名，
     // 避免无关设置项通知时误判变化而重建整棵信息流。
-    final (:feedTabKey, :visibleSignature) = context
-        .select<Settings, ({String feedTabKey, String visibleSignature})>(
+    final (:feedTabKey, :visibleSignature, :nearbySignature, :nearbyLabel) =
+        context.select<
+          Settings,
+          ({
+            String feedTabKey,
+            String visibleSignature,
+            String nearbySignature,
+            String nearbyLabel,
+          })
+        >(
           (s) => (
             feedTabKey: s.feedTab.key,
             visibleSignature: s.visibleFeedTabs?.join('\x00') ?? '*',
+            nearbySignature:
+                '${s.nearbyCustom}|${s.nearbyPlaceName}|${s.nearbyPlaceLat}|${s.nearbyPlaceLon}',
+            nearbyLabel: s.nearbyCustom && s.nearbyPlaceName.isNotEmpty
+                ? '当前城市：${s.nearbyPlaceName}'
+                : '默认位置（上海）',
           ),
         );
+    if (_nearbySignature != null && _nearbySignature != nearbySignature) {
+      final nearbyKey = FeedTabItem.nearby.key;
+      final existing = _controllers[nearbyKey];
+      _lastReadMarkers.remove(nearbyKey);
+      _snapshotSignatures.remove(nearbyKey);
+      _snapshotAnchors.remove(nearbyKey);
+      if (existing != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(_refreshToLatest(nearbyKey));
+        });
+      }
+    }
+    _nearbySignature = nearbySignature;
     final hasSession = context.select<Repo, bool>((r) => r.hasSession());
     final tabs = _tabsFor();
     var selected = tabs.firstWhere(
@@ -634,6 +720,10 @@ class _FeedPageState extends State<FeedPage>
                         orElse: () => selected,
                       ),
                     ),
+                    onReselected: (_) {
+                      context.read<ChromeController>().setHidden(false);
+                      unawaited(_handleHomeTop());
+                    },
                     pageController: _pager,
                     height: 38,
                     scrollable: true,
@@ -660,7 +750,12 @@ class _FeedPageState extends State<FeedPage>
               children: [
                 for (final tab in tabs)
                   _mounted.contains(tab.key)
-                      ? _tabPage(tab, headerHeight: headerHeight, guest: guest)
+                      ? _tabPage(
+                          tab,
+                          headerHeight: headerHeight,
+                          guest: guest,
+                          nearbyLabel: nearbyLabel,
+                        )
                       : const SizedBox.shrink(),
               ],
             ),
@@ -685,6 +780,7 @@ class _FeedPageState extends State<FeedPage>
     FeedTabSelection tab, {
     required double headerHeight,
     required bool guest,
+    required String nearbyLabel,
   }) {
     final needsLogin = guest && _requiresLogin(tab.item);
     if (needsLogin) {
@@ -700,11 +796,55 @@ class _FeedPageState extends State<FeedPage>
         ),
       );
     }
+    final leading = tab.item == FeedTabItem.nearby
+        ? <Widget>[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: GestureDetector(
+                onTap: () => openNearbyCities(context),
+                behavior: HitTestBehavior.opaque,
+                child: HoboCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      GlyphIcon(
+                        HoboGlyphs.location,
+                        size: 16,
+                        color: context.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          nearbyLabel,
+                          style: AppTextStyle.footnote.of(context).copyWith(
+                            fontSize: 12,
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '切换城市',
+                        style: AppTextStyle.footnote.of(context).copyWith(
+                          fontSize: 12,
+                          color: context.colorScheme.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ]
+        : const <Widget>[];
     return StatusList(
       key: ValueKey('feed-${tab.key}'),
       controller: _controllerFor(tab),
       scrollController: _scrollFor(tab.key),
       onScroll: _handleScroll,
+      leading: leading,
       dockInset: true,
       padding: EdgeInsets.fromLTRB(
         16,
@@ -712,8 +852,12 @@ class _FeedPageState extends State<FeedPage>
         16,
         pageBottomInset(context),
       ),
-      emptyTitle: guest ? '这里还没有内容' : '还没有微博',
-      emptyMessage: guest ? '登录后内容会更全' : '下拉刷新试试',
+      emptyTitle: tab.item == FeedTabItem.nearby
+          ? '附近暂时没有内容'
+          : (guest ? '这里还没有内容' : '还没有微博'),
+      emptyMessage: tab.item == FeedTabItem.nearby
+          ? '可以切换其他城市或下拉刷新试试'
+          : (guest ? '登录后内容会更全' : '下拉刷新试试'),
       onRefresh: () async {
         context.read<ChromeController>().setHidden(false);
         final controller = _controllerFor(tab);

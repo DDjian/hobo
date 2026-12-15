@@ -18,6 +18,9 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false"
         android:resizeableActivity="true">
         <!-- 桌面入口不在这里：MAIN/LAUNCHER 挂在下面两个 activity-alias 上，

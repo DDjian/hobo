@@ -121,6 +121,14 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// 单击已选中的当前格：首页立即可响应平滑回顶（已在顶时触发刷新）。
+  void _onNavReselected(int index) {
+    if (index != 0) return;
+    final chrome = context.read<ChromeController>();
+    chrome.setHidden(false);
+    chrome.requestHomeTop();
+  }
+
   /// 再点一次当前格：首页回顶并刷新。底栏与侧栏共用（探针按各自的几何判落点）。
   void _onNavDoubleTap(int index) {
     if (index != 0) return;
@@ -281,7 +289,8 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
           ],
           selectedIndex: _index,
           onSelected: _onDockSelected,
-          // 双击回顶刷新、长按切账号：底栏与侧栏共用同一套探针，命中按各自几何算。
+          // 单击当前「微博」平滑回顶、双击回顶刷新、长按切账号：底栏与侧栏共用同一套探针。
+          onReselected: _onNavReselected,
           onDoubleTap: _onNavDoubleTap,
           onLongPress: _onNavLongPress,
           // 双栏时两栏各自够窄，再把整对框进 840 的内容列只会浪费平板给的空间。

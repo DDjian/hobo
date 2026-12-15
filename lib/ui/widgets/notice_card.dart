@@ -91,6 +91,10 @@ class NoticeCard extends StatelessWidget {
                               const SizedBox(width: 4),
                               const VerifiedBadge(size: 13),
                             ],
+                            if (author?.fanBadge case final fanBadge?) ...[
+                              const SizedBox(width: 4),
+                              FanBadgeChip(badge: fanBadge, compact: true),
+                            ],
                           ],
                         ),
                       ),

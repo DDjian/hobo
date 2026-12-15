@@ -399,6 +399,7 @@ class _StatusListState extends State<StatusList> {
         );
     return HoboRefresh(
       onRefresh: widget.onRefresh ?? controller.refresh,
+      refreshing: controller.refreshing && controller.items.isNotEmpty,
       // 指示器别落在浮动顶栏底下：列表自己的留白不够时按顶栏高度兜底。
       topInset:
           widget.refreshInset ??
