@@ -15,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/copy_dialog.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/image_actions.dart';
+import '../widgets/reading_style.dart';
 import '../widgets/refresh.dart';
 import '../widgets/status_card.dart';
 
@@ -349,6 +350,16 @@ class _DetailPageState extends State<DetailPage> {
   @override
   Widget build(BuildContext context) {
     final status = _status;
+    if (context.readingDetail && status != null) {
+      return _ReadingDetail(
+        status: status,
+        onFavorite: _toggleFavorite,
+        onLike: _toggleLike,
+        onComment: _comment,
+        onRepost: _repost,
+        child: _buildBody(status, reading: true),
+      );
+    }
     return HoboPage(
       title: '微博',
       leading: const HoboBackButton(),
@@ -364,7 +375,7 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _buildBody(Status? status) {
+  Widget _buildBody(Status? status, {bool reading = false}) {
     if (_loading && status == null) {
       return const HoboLoading(label: '正在加载…');
     }
@@ -378,15 +389,19 @@ class _DetailPageState extends State<DetailPage> {
         ),
       );
     }
-    final padding = EdgeInsets.fromLTRB(16, pageTopInset(context), 16, 24);
-    final (:commentStyle, :commentSpacing) = context.select<
-      Settings,
-      ({CommentStyle commentStyle, double commentSpacing})
-    >((s) => (commentStyle: s.commentStyle, commentSpacing: s.commentSpacing));
+    final padding = reading
+        ? EdgeInsets.zero
+        : EdgeInsets.fromLTRB(16, pageTopInset(context), 16, 24);
+    final (:commentStyle, :commentSpacing) = context
+        .select<Settings, ({CommentStyle commentStyle, double commentSpacing})>(
+          (s) =>
+              (commentStyle: s.commentStyle, commentSpacing: s.commentSpacing),
+        );
     final headerWidgets = <Widget>[
       StatusCard(
         status: status,
         detail: true,
+        showActions: !reading,
         onOpen: null,
         onOpenQuoted: (quoted) => openStatus(context, quoted),
         onUser: (user) => openUser(context, user),
@@ -473,48 +488,59 @@ class _DetailPageState extends State<DetailPage> {
           ),
         ),
       ],
-      const SizedBox(height: 18),
-      Row(
-        children: [
-          Text(
-            '评论 ${status.comments}',
-            style: AppTextStyle.headline.of(context).copyWith(
-              fontSize: 17,
-              color: context.colorScheme.onSurface,
-            ),
+      if (reading)
+        _ReadingCounts(
+          status: status,
+          sort: _sort,
+          onSwitch: () => _switchSort(
+            _sort == CommentSort.hot ? CommentSort.time : CommentSort.hot,
           ),
-          const Spacer(),
-          // 官方评论区那样：右侧一个「按热度 / 按时间」的切换。
-          GestureDetector(
-            onTap: () => _switchSort(
-              _sort == CommentSort.hot ? CommentSort.time : CommentSort.hot,
+        )
+      else ...[
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Text(
+              '评论 ${status.comments}',
+              style: AppTextStyle.headline
+                  .of(context)
+                  .copyWith(fontSize: 17, color: context.colorScheme.onSurface),
             ),
-            behavior: HitTestBehavior.opaque,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _sort == CommentSort.hot ? '按热度' : '按时间',
-                    style: AppTextStyle.footnote.of(context).copyWith(
-                      fontSize: 13,
+            const Spacer(),
+            // 官方评论区那样：右侧一个「按热度 / 按时间」的切换。
+            GestureDetector(
+              onTap: () => _switchSort(
+                _sort == CommentSort.hot ? CommentSort.time : CommentSort.hot,
+              ),
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _sort == CommentSort.hot ? '按热度' : '按时间',
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(
+                            fontSize: 13,
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                    const SizedBox(width: 4),
+                    GlyphIcon(
+                      Glyphs.sort,
+                      size: 16,
                       color: context.colorScheme.onSurfaceVariant,
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  GlyphIcon(
-                    Glyphs.sort,
-                    size: 16,
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 4),
+          ],
+        ),
+        const SizedBox(height: 4),
+      ],
     ];
     return HoboRefresh(
       onRefresh: _loadAll,
@@ -615,8 +641,14 @@ class _DetailPageState extends State<DetailPage> {
               ),
             ),
           SliverToBoxAdapter(
-            child: SizedBox(
-              height: padding.bottom + 8 + MediaQuery.paddingOf(context).bottom,
+            child: Builder(
+              builder: (context) => SizedBox(
+                height:
+                    (reading
+                        ? BottomInsetScope.of(context) + 8
+                        : padding.bottom + 8) +
+                    MediaQuery.paddingOf(context).bottom,
+              ),
             ),
           ),
         ],
@@ -642,5 +674,270 @@ class _DetailPageState extends State<DetailPage> {
       setState(() => _comments[index] = comment);
       showHoboToast(context, e.toString(), level: BannerLevel.error);
     }
+  }
+}
+
+/// 两层正文共用相同的页面，底栏显隐只跟随本页滚动，不改变首页状态。
+class _ReadingDetail extends StatefulWidget {
+  const _ReadingDetail({
+    required this.status,
+    required this.child,
+    required this.onFavorite,
+    required this.onLike,
+    required this.onComment,
+    required this.onRepost,
+  });
+  final Status status;
+  final Widget child;
+  final VoidCallback onFavorite, onLike, onComment, onRepost;
+  @override
+  State<_ReadingDetail> createState() => _ReadingDetailState();
+}
+
+class _ReadingDetailState extends State<_ReadingDetail> {
+  static const _barHeight = 50.0;
+  bool _hidden = false;
+  double _travel = 0;
+
+  bool _scroll(ScrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    if (n is ScrollEndNotification) _travel = 0;
+    if (n is! ScrollUpdateNotification) return false;
+    final delta = n.scrollDelta ?? 0;
+    if (delta * _travel < 0) _travel = 0;
+    _travel += delta;
+    final top = n.metrics.extentBefore < 8;
+    if (_hidden && (top || _travel < -16)) {
+      setState(() => _hidden = false);
+    } else if (!_hidden && !top && _travel > 24) {
+      setState(() => _hidden = true);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = widget.status;
+    final scheme = context.colorScheme;
+    return Surface(
+      color: context.paper,
+      child: Column(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: SizedBox(
+              height: 46,
+              child: Row(
+                children: [
+                  const HoboBackButton(),
+                  Expanded(
+                    child: Text(
+                      '正文',
+                      style: AppTextStyle.headline
+                          .of(context)
+                          .copyWith(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w500,
+                            color: context.readingInk,
+                          ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: status.favorited ? '取消收藏' : '收藏',
+                    onPressed: widget.onFavorite,
+                    icon: GlyphIcon(
+                      HoboGlyphs.star,
+                      size: 20,
+                      fill: status.favorited ? 1 : 0,
+                      color: status.favorited
+                          ? scheme.primary
+                          : context.readingInk,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '更多',
+                    onPressed: () => showStatusActions(context, status),
+                    icon: const GlyphIcon(HoboGlyphs.more, size: 21),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Container(height: 0.5, color: context.hairline),
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _scroll,
+                    child: BottomInsetScope(
+                      inset: _hidden ? 0 : _barHeight,
+                      child: widget.child,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: HoboSlideHidden(
+                    hidden: _hidden,
+                    offset: const Offset(0, 1),
+                    child: _composer(status, scheme),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _composer(Status status, ColorScheme scheme) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: context.paper,
+      border: Border(top: BorderSide(color: context.hairline, width: .5)),
+    ),
+    child: SafeArea(
+      top: false,
+      child: SizedBox(
+        height: _barHeight,
+        child: Row(
+          children: [
+            const SizedBox(width: 12),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onComment,
+                child: Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: context.insetPaper,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      GlyphIcon(
+                        HoboGlyphs.edit,
+                        size: 15,
+                        color: context.readingMeta,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          '写评论…',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyle.footnote
+                              .of(context)
+                              .copyWith(
+                                color: context.readingMeta,
+                                fontSize: 13,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            IconButton(
+              tooltip: '转发',
+              onPressed: widget.onRepost,
+              icon: GlyphIcon(
+                HoboGlyphs.readingRepost,
+                size: 21,
+                color: context.readingMeta,
+              ),
+            ),
+            IconButton(
+              tooltip: status.liked ? '取消赞' : '赞',
+              onPressed: widget.onLike,
+              icon: GlyphIcon(
+                HoboGlyphs.readingHeart,
+                size: 21,
+                fill: status.liked ? 1 : 0,
+                color: status.liked ? scheme.error : context.readingMeta,
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ReadingCounts extends StatelessWidget {
+  const _ReadingCounts({
+    required this.status,
+    required this.sort,
+    required this.onSwitch,
+  });
+  final Status status;
+  final CommentSort sort;
+  final VoidCallback onSwitch;
+  @override
+  Widget build(BuildContext context) {
+    final style = AppTextStyle.footnote
+        .of(context)
+        .copyWith(fontSize: 12, color: context.readingMeta);
+    return Column(
+      children: [
+        ColoredBox(
+          color: context.readingBackground,
+          child: const SizedBox(width: double.infinity, height: 7),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 16,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      '评论 ${formatCountOf(status.comments)}',
+                      style: style.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: context.readingInk,
+                      ),
+                    ),
+                    Text('转发 ${formatCountOf(status.reposts)}', style: style),
+                    Text('赞 ${formatCountOf(status.attitudes)}', style: style),
+                  ],
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onSwitch,
+                child: SizedBox(
+                  height: 40,
+                  child: Row(
+                    children: [
+                      Text(
+                        sort == CommentSort.hot ? '按热度' : '按时间',
+                        style: style,
+                      ),
+                      const SizedBox(width: 4),
+                      GlyphIcon(
+                        Glyphs.sort,
+                        size: 14,
+                        color: context.readingMeta,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(height: .5, color: context.hairline),
+      ],
+    );
   }
 }

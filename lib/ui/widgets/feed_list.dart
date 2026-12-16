@@ -331,7 +331,7 @@ class _StatusListState extends State<StatusList> {
   ScrollController? _ownedScroll;
   double _lastPixels = 0;
   bool _loadMoreQueued = false;
-  late bool _flat;
+  late bool _dense;
 
   ScrollController get _scroll => widget.scrollController ?? (_ownedScroll ??= ScrollController());
 
@@ -417,7 +417,7 @@ class _StatusListState extends State<StatusList> {
     }
     // 平板双栏：右栏正在显示哪一条。手机上没有 [DetailPaneScope]，恒为 null。
     final selection = DetailPaneScope.maybeOf(context)?.selection;
-    _flat = context.select<Settings, bool>((s) => s.flatFeed);
+    _dense = context.select<Settings, bool>((s) => s.denseFeed);
     final requested =
         widget.padding ??
         EdgeInsets.fromLTRB(
@@ -426,7 +426,7 @@ class _StatusListState extends State<StatusList> {
           16,
           (widget.dockInset ? pageBottomInset(context) : 24),
         );
-    final padding = _flat ? requested.copyWith(left: 0, right: 0) : requested;
+    final padding = _dense ? requested.copyWith(left: 0, right: 0) : requested;
     return HoboRefresh(
       onRefresh: widget.onRefresh ?? controller.refresh,
       refreshing: controller.refreshing && controller.items.isNotEmpty,
@@ -511,7 +511,7 @@ class _StatusListState extends State<StatusList> {
         widget.lastReadBeforeId != null &&
         widget.lastReadBeforeId == status.id;
     return Padding(
-      padding: EdgeInsets.only(bottom: _flat ? 0 : 10),
+      padding: EdgeInsets.only(bottom: _dense ? 0 : 10),
       // 按 id 复用 State：刷新后按位置复用会把按压态、图片、动画串到别的微博上。
       key: ValueKey(status.id.isEmpty ? 'i$itemIndex' : status.id),
       child: Column(

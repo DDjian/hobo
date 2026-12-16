@@ -878,7 +878,7 @@ class FeedReadingSection extends StatelessWidget {
           settings.applyFeedLayout,
         ),
         choice(
-          '扁平列表密度',
+          '阅读与扁平列表密度',
           FeedDensity.values,
           settings.feedDensity,
           (v) => v.label,
@@ -919,7 +919,7 @@ class FeedReadingSection extends StatelessWidget {
           '紧凑导航栏',
           settings.compactNavigation,
           settings.applyCompactNavigation,
-          '压缩首页顶栏，手机底栏贴底。关闭后恢复悬浮底栏',
+          '阅读模式下点频道名切换分组。关闭后恢复双行顶栏和悬浮底栏',
         ),
       ],
     );

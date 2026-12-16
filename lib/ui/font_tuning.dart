@@ -27,6 +27,7 @@ extension HoboFontTuning on BuildContext {
     AppTextStyle base,
     FontCategory category, {
     bool emphasized = false,
+    FontWeight? defaultWeight,
     double? fontSize,
     double? height,
     Color? color,
@@ -36,7 +37,7 @@ extension HoboFontTuning on BuildContext {
     final tuning = fontTuningOf(category);
     return resolved.copyWith(
       fontSize: baseSize == null ? null : baseSize * tuning.scale,
-      fontWeight: tuning.weight.weight ?? resolved.fontWeight,
+      fontWeight: tuning.weight.weight ?? defaultWeight ?? resolved.fontWeight,
       height: height ?? resolved.height,
       color: color ?? resolved.color,
     );

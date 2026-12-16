@@ -104,9 +104,10 @@ void main() {
     expect(mergedReplies.style?.fontSize, closeTo(13.0, 0.01));
   });
 
-  testWidgets('卡片式与融合式遵循同一套基准字号并响应分类微调', (tester) async {
+  testWidgets('扁平列表下卡片式与融合式遵循同一套基准字号并响应分类微调', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    final settings = Settings(await SharedPreferences.getInstance());
+    final settings = Settings(await SharedPreferences.getInstance())
+      ..applyFeedLayout(FeedLayout.flat);
 
     await tester.pumpWidget(
       _host(

@@ -151,7 +151,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final flat = context.select<Settings, bool>((s) => s.flatFeed);
+    final dense = context.select<Settings, bool>((s) => s.denseFeed);
     if (_items.isEmpty) {
       if (_loading) return const HoboLoading(label: '正在读微博收藏…');
       return HoboEmpty(
@@ -171,13 +171,13 @@ class _FavoritesPageState extends State<FavoritesPage> {
           Expanded(
             child: ListView.separated(
               padding: EdgeInsets.fromLTRB(
-                flat ? 0 : 16,
+                dense ? 0 : 16,
                 _error == null ? pageTopInset(context) : 8,
-                flat ? 0 : 16,
+                dense ? 0 : 16,
                 pageBottomInset(context),
               ),
               itemCount: _items.length + 1,
-              separatorBuilder: (_, _) => SizedBox(height: flat ? 0 : 10),
+              separatorBuilder: (_, _) => SizedBox(height: dense ? 0 : 10),
               itemBuilder: (context, index) {
                 if (index >= _items.length) return _footer(context);
                 final status = _items[index];

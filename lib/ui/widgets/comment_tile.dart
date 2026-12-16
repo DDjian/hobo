@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/font_scale.dart';
 import '../../data/models.dart';
@@ -9,6 +10,7 @@ import '../font_tuning.dart';
 import 'common.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
+import 'reading_style.dart';
 import 'remote_image.dart';
 import 'status_card.dart' show PicGrid;
 import 'weibo_text.dart';
@@ -64,7 +66,7 @@ class CommentTile extends StatelessWidget {
   /// 「全部回复」列表，预览里的那几条回复会在页面上再出现一遍。
   final bool showReplies;
 
-  /// 一级评论的排版；楼中楼里的单条回复固定用小卡片。
+  /// 阅读模式下楼中楼与一级评论共用融合排版。
   final CommentStyle style;
 
   /// 评论区松紧（设置里的「行距与留白」，1.0 是默认那套）。
@@ -77,9 +79,147 @@ class CommentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 楼中楼里的单条回复保持小卡片，只有一级评论跟随「评论区样式」。
+    if (style == CommentStyle.merged && context.readingDetail) {
+      return _buildReading(context);
+    }
     if (style == CommentStyle.merged && !nested) return _buildMerged(context);
     return _buildCard(context);
+  }
+
+  Widget _buildReading(BuildContext context) {
+    final (density, timeOnly) = context.select<Settings, (FeedDensity, bool)>(
+      (s) => (s.feedDensity, s.timeOnly),
+    );
+    final size = switch (density) {
+      FeedDensity.compact => 12.5,
+      FeedDensity.standard => 13.5,
+      FeedDensity.comfortable => 14.5,
+    };
+    final meta = [
+      if (comment.createdAt.isNotEmpty) formatWeiboTime(comment.createdAt),
+      if (!timeOnly && comment.source.isNotEmpty) comment.source,
+      if (!timeOnly && comment.region.isNotEmpty) comment.region,
+    ].join(' · ');
+    final likeColor = comment.liked
+        ? context.colorScheme.error
+        : context.readingMeta;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: onLongPress,
+      onTap: onReply,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(width: .5, color: context.hairline),
+          ),
+        ),
+        padding: EdgeInsets.fromLTRB(12, 10 * spacing, 12, 8 * spacing),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _avatar(context, size: nested ? 26 : 30),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _nameRow(
+                          context,
+                          showMeta: false,
+                          reading: true,
+                          nameStyle: context.tuneText(
+                            AppTextStyle.subheadline,
+                            FontCategory.author,
+                            fontSize: size - .5,
+                            defaultWeight: FontWeight.w500,
+                            color: context.readingInk,
+                          ),
+                        ),
+                      ),
+                      if (onLike != null || comment.likes > 0)
+                        Semantics(
+                          button: true,
+                          label: comment.liked ? '取消赞' : '赞',
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: onLike,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                minHeight: 26,
+                                minWidth: 42,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  GlyphIcon(
+                                    HoboGlyphs.readingHeart,
+                                    size: 15,
+                                    color: likeColor,
+                                    fill: comment.liked ? 1 : 0,
+                                  ),
+                                  if (comment.likes > 0) ...[
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      formatCountOf(comment.likes),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: likeColor,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  _content(
+                    context,
+                    reading: true,
+                    bodyStyle: context.tuneText(
+                      AppTextStyle.body,
+                      nested ? FontCategory.subcomment : FontCategory.comment,
+                      fontSize: size,
+                      height: 1.4,
+                      color: context.readingInk,
+                      defaultWeight: FontWeight.w400,
+                    ),
+                  ),
+                  SizedBox(height: 4 * spacing),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          meta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: context.readingMeta,
+                          ),
+                        ),
+                      ),
+                      if (onReply != null)
+                        Text(
+                          '回复',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: context.readingLink,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildCard(BuildContext context) {
@@ -262,7 +402,16 @@ class CommentTile extends StatelessWidget {
     BuildContext context, {
     required bool showMeta,
     TextStyle? nameStyle,
+    bool reading = false,
   }) {
+    final (hideVerified, hideMembership, hideFan) = context
+        .select<Settings?, (bool, bool, bool)>(
+          (s) => (
+            s?.hideVerified ?? false,
+            s?.hideMembership ?? false,
+            s?.hideFanBadge ?? false,
+          ),
+        );
     final scheme = context.colorScheme;
     final user = comment.user;
     final meta = _metaText();
@@ -291,17 +440,20 @@ class CommentTile extends StatelessWidget {
                   style: style,
                 ),
               ),
-              if (user?.verified == true) ...[
+              if (!hideVerified && user?.verified == true) ...[
                 const SizedBox(width: 4),
                 const VerifiedBadge(size: 13),
               ],
-              if (user != null && user.membership != Membership.none) ...[
+              if (!hideMembership &&
+                  user != null &&
+                  user.membership != Membership.none) ...[
                 const SizedBox(width: 4),
                 MemberBadge(svip: user.membership == Membership.svip),
               ],
-              if ((comment.fanBadge ?? user?.fanBadge) case final fanBadge?) ...[
+              if ((comment.fanBadge ?? user?.fanBadge) case final fanBadge?
+                  when !hideFan) ...[
                 const SizedBox(width: 4),
-                FanBadgeChip(badge: fanBadge, compact: nested),
+                FanBadgeChip(badge: fanBadge, compact: nested || reading),
               ],
               if (_isAuthor) ...[
                 const SizedBox(width: 6),
@@ -329,6 +481,7 @@ class CommentTile extends StatelessWidget {
     BuildContext context, {
     TextStyle? bodyStyle,
     bool inlineReplies = true,
+    bool reading = false,
   }) {
     final scheme = context.colorScheme;
     final style =
@@ -345,6 +498,7 @@ class CommentTile extends StatelessWidget {
       children: [
         WeiboText(
           html: comment.textHtml,
+          linkColor: reading ? context.readingLink : null,
           style: style,
           onLink: onLink,
           maxLines: 40,
@@ -382,6 +536,7 @@ class CommentTile extends StatelessWidget {
             comment.replies.isNotEmpty) ...[
           const SizedBox(height: 8),
           _ReplyBlock(
+            reading: reading,
             replies: comment.replies,
             total: comment.replyCount,
             authorId: authorId,
@@ -591,8 +746,10 @@ class _ReplyBlock extends StatelessWidget {
     required this.authorId,
     this.onOpenReplies,
     this.level = SurfaceLevel.card,
+    this.reading = false,
   });
 
+  final bool reading;
   final List<Comment> replies;
   final int total;
   final String authorId;
@@ -613,22 +770,29 @@ class _ReplyBlock extends StatelessWidget {
         builder: (context) {
           final scheme = context.colorScheme;
           // 按「身后那一层的真实底色」算半透明中性灰：浅色压暗一成、深色提亮一成。
-          final fill = neutralBlockFill(scheme, behind: level.colorOf(scheme));
-          final shape = replyCardShape(scheme);
+          final hideFan = context.select<Settings?, bool>(
+            (s) => s?.hideFanBadge ?? false,
+          );
+          final fill = reading
+              ? context.insetPaper
+              : neutralBlockFill(scheme, behind: level.colorOf(scheme));
+          final shape = reading
+              ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(5))
+              : replyCardShape(scheme);
           final bodyStyle = context.tuneText(
             AppTextStyle.subheadline,
             FontCategory.subcomment,
-            fontSize: 14,
+            fontSize: reading ? 11.5 : 14,
             height: 1.42,
             color: scheme.onSurface,
           );
           final nameStyle = context.tuneText(
             AppTextStyle.subheadline,
             FontCategory.author,
-            emphasized: true,
-            fontSize: 14,
+            emphasized: !reading,
+            fontSize: reading ? 11.5 : 14,
             height: 1.42,
-            color: scheme.primary,
+            color: reading ? context.readingLink : scheme.primary,
           );
           // 撑满正文宽度：块里是几行长短不一的回复，按内容收缩的话每层卡片
           // 宽窄都不一样，一列看下来像没对齐。
@@ -645,12 +809,12 @@ class _ReplyBlock extends StatelessWidget {
                 childFills: true,
                 onPressed: onOpenReplies,
                 child: Padding(
-                  padding: const EdgeInsets.all(10),
+                  padding: EdgeInsets.all(reading ? 7 : 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       for (var i = 0; i < replies.take(3).length; i++) ...[
-                        if (i > 0) const SizedBox(height: 6),
+                        if (i > 0) SizedBox(height: reading ? 3 : 6),
                         SizedBox(
                           width: double.infinity,
                           child: Text.rich(
@@ -663,7 +827,7 @@ class _ReplyBlock extends StatelessWidget {
                                 if (authorId.isNotEmpty &&
                                     replies[i].user?.id == authorId)
                                   TextSpan(
-                                    text: ' 楼主',
+                                    text: reading ? ' 博主' : ' 楼主',
                                     style: nameStyle.copyWith(
                                       fontSize:
                                           (nameStyle.fontSize ?? 14) * 0.82,
@@ -671,7 +835,7 @@ class _ReplyBlock extends StatelessWidget {
                                   ),
                                 if ((replies[i].fanBadge ??
                                         replies[i].user?.fanBadge)
-                                    case final subBadge?)
+                                    case final subBadge? when !hideFan)
                                   WidgetSpan(
                                     alignment: PlaceholderAlignment.middle,
                                     child: Padding(
@@ -710,7 +874,12 @@ class _ReplyBlock extends StatelessWidget {
                           replies.isEmpty ? '查看 $total 条回复' : '查看全部 $total 条回复',
                           style: AppTextStyle.footnote
                               .of(context, emphasized: true)
-                              .copyWith(color: scheme.primary),
+                              .copyWith(
+                                color: reading
+                                    ? context.readingLink
+                                    : scheme.primary,
+                                fontSize: reading ? 11.5 : null,
+                              ),
                         ),
                       ],
                     ],

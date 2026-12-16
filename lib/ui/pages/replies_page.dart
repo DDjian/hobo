@@ -9,6 +9,7 @@ import '../routes.dart';
 import '../widgets/comment_tile.dart';
 import '../widgets/common.dart';
 import '../widgets/image_actions.dart';
+import '../widgets/reading_style.dart';
 
 /// 楼中楼：一层评论下的全部回复。
 class RepliesPage extends StatefulWidget {
@@ -128,17 +129,21 @@ class _RepliesPageState extends State<RepliesPage> {
   @override
   Widget build(BuildContext context) {
     final total = _total > 0 ? _total : widget.comment.replyCount;
-    final (:commentStyle, :commentSpacing) = context.select<
-      Settings,
-      ({CommentStyle commentStyle, double commentSpacing})
-    >((s) => (commentStyle: s.commentStyle, commentSpacing: s.commentSpacing));
+    final (:commentStyle, :commentSpacing) = context
+        .select<Settings, ({CommentStyle commentStyle, double commentSpacing})>(
+          (s) =>
+              (commentStyle: s.commentStyle, commentSpacing: s.commentSpacing),
+        );
+    final reading = context.readingDetail;
+    final side = reading ? 0.0 : 16.0;
     return HoboPage(
+      backgroundColor: reading ? context.paper : null,
       title: '共 $total 条回复',
       leading: const HoboBackButton(),
       body: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(16, pageTopInset(context), 16, 0),
+            padding: EdgeInsets.fromLTRB(side, pageTopInset(context), side, 0),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 // 被回复的那一层评论放在最上面。
@@ -164,7 +169,10 @@ class _RepliesPageState extends State<RepliesPage> {
                   onLike: null,
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: reading ? 12 : 0,
+                    vertical: 10,
+                  ),
                   child: Row(
                     children: [
                       Text(
@@ -205,7 +213,7 @@ class _RepliesPageState extends State<RepliesPage> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: EdgeInsets.symmetric(horizontal: side),
               sliver: SliverList.builder(
                 itemCount: _replies.length,
                 itemBuilder: (context, index) {

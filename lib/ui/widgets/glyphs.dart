@@ -26,8 +26,29 @@ abstract final class HoboGlyphs {
     ),
   ]);
 
-  static const add = Glyph([
-    GlyphPath('M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'),
+  static const add = Glyph([GlyphPath('M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z')]);
+
+  // 阅读模式的操作栏，同一套 24 格轮廓在详情和评论里复用。
+  static const readingRepost = Glyph([
+    GlyphPath(
+      'M3 12V7Q3 5.5 4.5 5.5H17 M21 12V17Q21 18.5 19.5 18.5H7',
+      role: GlyphRole.line,
+    ),
+    GlyphPath('M17 2L22 5.5L17 9Z M7 15L2 18.5L7 22Z', solid: true),
+  ]);
+  static const readingComment = Glyph([
+    GlyphPath('M4 20.5L4.8 17A9 9 0 1 1 9 20.4Z'),
+    GlyphCircle(8, 12, 1, solid: true),
+    GlyphCircle(12, 12, 1, solid: true),
+    GlyphCircle(16, 12, 1, solid: true),
+  ]);
+  static const readingHeart = Glyph([
+    GlyphPath(
+      'M12 21C10 19.6 2 14.5 2 8.8C2 3 8.7 1 12 5.8C15.3 1 22 3 22 8.8C22 14.5 14 19.6 12 21Z',
+    ),
+  ]);
+  static const readingMenu = Glyph([
+    GlyphPath('M3 6H21M3 12H21M3 18H21', role: GlyphRole.line),
   ]);
 
   static const like = Glyph([

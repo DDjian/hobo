@@ -317,7 +317,10 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               child: compact
-                  ? child
+                  ? ExcludeSemantics(
+                      excluding: hidden,
+                      child: IgnorePointer(ignoring: hidden, child: child),
+                    )
                   : AnimatedLiquidGlassFade(
                       opacity: hidden ? 0 : 1,
                       duration: const Duration(milliseconds: 160),

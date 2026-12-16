@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobo/data/settings.dart';
 import 'package:hobo/ui/widgets/status_card.dart';
+import 'package:hobo/ui/widgets/weibo_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../tool/dense_feed_preview.dart';
@@ -37,17 +38,36 @@ void main() {
     }))!;
     addTearDown(() {
       app.repo.dispose();
-      dir.deleteSync(recursive: true);
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
     });
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(key: key, child: app));
-    for (final name in ['flat', 'collapsed', 'card']) {
-      app.settings
-        ..applyFeedMediaMode(
-          name == 'collapsed' ? FeedMediaMode.collapsed : FeedMediaMode.normal,
-        )
-        ..applyFeedLayout(name == 'card' ? FeedLayout.card : FeedLayout.flat)
-        ..applyCompactNavigation(name != 'card');
+    for (final name in [
+      'flat',
+      'collapsed',
+      'card',
+      'reading',
+      'repost',
+      'original',
+    ]) {
+      if (name == 'repost') {
+        await tester.tap(find.byType(WeiboText).at(1));
+      } else if (name == 'original') {
+        await tester.tap(find.byType(RetweetBlock));
+      } else {
+        app.settings
+          ..applyFeedMediaMode(
+            name == 'collapsed'
+                ? FeedMediaMode.collapsed
+                : FeedMediaMode.normal,
+          )
+          ..applyFeedLayout(switch (name) {
+            'card' => FeedLayout.card,
+            'reading' => FeedLayout.reading,
+            _ => FeedLayout.flat,
+          })
+          ..applyCompactNavigation(name != 'card');
+      }
       await tester.pumpAndSettle();
       expect(find.byType(StatusCard), findsWidgets);
       // 文件读取和图片解码运行在真实时钟上，逐帧等待所有图像就绪。

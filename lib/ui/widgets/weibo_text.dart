@@ -17,6 +17,7 @@ class WeiboText extends StatefulWidget {
     this.onLink,
     this.onLinkSegment,
     this.linkColor,
+    this.prefix,
     this.textAlign = TextAlign.start,
   });
 
@@ -28,6 +29,7 @@ class WeiboText extends StatefulWidget {
   /// 需要链接文字时用这个（「查看图片」要直接进看图页）；给了它就不再走 [onLink]。
   final void Function(String url, String text)? onLinkSegment;
   final Color? linkColor;
+  final InlineSpan? prefix;
   final TextAlign textAlign;
 
   @override
@@ -47,6 +49,12 @@ class _WeiboTextState extends State<WeiboText> {
   void dispose() {
     _disposeRecognizers();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(WeiboText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.prefix != oldWidget.prefix) _span = null;
   }
 
   void _disposeRecognizers() {
@@ -72,9 +80,8 @@ class _WeiboTextState extends State<WeiboText> {
     final fontSize = style.fontSize ?? 15;
     final emojiSize = base.scale(fontSize) * 1.02;
     final emojiCacheWidth = (emojiSize * dpr).round().clamp(32, 128);
-    final spans = <InlineSpan>[];
+    final spans = <InlineSpan>[?widget.prefix];
     final segments = parseWeiboHtml(widget.html);
-    if (segments.isEmpty) return TextSpan(text: '', style: style);
     for (final segment in segments) {
       switch (segment) {
         case WeiboTextSegment(:final text):

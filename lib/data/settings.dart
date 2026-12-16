@@ -79,6 +79,7 @@ enum ImageBrowseQuality {
 }
 
 enum FeedLayout {
+  reading('阅读模式'),
   flat('扁平列表'),
   card('原版卡片');
 
@@ -448,7 +449,7 @@ class Settings extends ChangeNotifier {
     _confirmLike = _prefs.getBool('confirm_like') ?? false;
     _feedLayout = FeedLayout.values.firstWhere(
       (value) => value.name == _prefs.getString('feed_layout'),
-      orElse: () => FeedLayout.flat,
+      orElse: () => FeedLayout.reading,
     );
     _feedDensity = FeedDensity.values.firstWhere(
       (value) => value.name == _prefs.getString('feed_density'),
@@ -542,10 +543,11 @@ class Settings extends ChangeNotifier {
   bool get timeOnly => _timeOnly;
   bool get newestFirst => _newestFirst;
   bool get compactNavigation => _compactNavigation;
-  bool get flatFeed => feedLayout == FeedLayout.flat;
+  bool get readingFeed => feedLayout == FeedLayout.reading;
+  bool get denseFeed => feedLayout != FeedLayout.card;
   bool get followFeedStyle => _commentStyle == null;
   CommentStyle get commentStyle =>
-      _commentStyle ?? (flatFeed ? CommentStyle.merged : CommentStyle.card);
+      _commentStyle ?? (denseFeed ? CommentStyle.merged : CommentStyle.card);
 
   /// 评论区松紧倍数（0.7–1.6），1.0 是默认间距。
   double get commentSpacing => _commentSpacing;

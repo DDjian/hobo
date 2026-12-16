@@ -2,12 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hobo/data/font_scale.dart';
 import 'package:hobo/data/models.dart';
 import 'package:hobo/data/settings.dart';
 import 'package:hobo/ui/localizations.dart';
 import 'package:hobo/ui/pages/settings_page.dart';
 import 'package:hobo/ui/shell.dart';
 import 'package:hobo/ui/theme.dart';
+import 'package:hobo/ui/widgets/comment_tile.dart';
 import 'package:hobo/ui/widgets/common.dart';
 import 'package:hobo/ui/widgets/feed_list.dart';
 import 'package:hobo/ui/widgets/remote_image.dart';
@@ -74,8 +76,8 @@ void main() {
     settings = Settings(prefs);
   });
 
-  test('默认紧凑扁平，独立偏好可读回，老用户评论覆写优先', () async {
-    expect(settings.feedLayout, FeedLayout.flat);
+  test('默认紧凑阅读，独立偏好可读回，老用户评论覆写优先', () async {
+    expect(settings.feedLayout, FeedLayout.reading);
     expect(settings.feedDensity, FeedDensity.compact);
     expect(settings.feedMediaMode, FeedMediaMode.normal);
     expect(settings.compactNavigation, isTrue);
@@ -116,7 +118,7 @@ void main() {
     expect(Settings(prefs).commentStyle, CommentStyle.card);
     await prefs.setString('comment_style', 'card');
     await prefs.setString('feed_layout', 'future-value');
-    expect(Settings(prefs).flatFeed, isTrue);
+    expect(Settings(prefs).readingFeed, isTrue);
     expect(Settings(prefs).commentStyle, CommentStyle.card);
   });
 
@@ -160,6 +162,7 @@ void main() {
   });
 
   testWidgets('三档尺寸、转发竖线、单图 Hero 和卡片回切', (tester) async {
+    settings.applyFeedLayout(FeedLayout.flat);
     final status = _post(
       'a',
       '刚刚',
@@ -333,7 +336,7 @@ void main() {
     final dock = find.byType(CompactDock);
     final cards = find.byType(StatusCard);
     expect(tester.getRect(dock), const Rect.fromLTWH(0, 706, 390, 74));
-    expect(tester.getTopLeft(cards.first).dy, 104);
+    expect(tester.getTopLeft(cards.first).dy, 84);
     expect(tester.widget<StatusCard>(cards.at(1)).status.id, '2');
     app.settings.applyNewestFirst(true);
     await tester.pumpAndSettle();
@@ -350,8 +353,145 @@ void main() {
     app.settings.applyCompactNavigation(false);
     await tester.pumpAndSettle();
     expect(find.byType(NavigationDock), findsOneWidget);
-    expect(tester.getTopLeft(cards.first).dy, 130);
+    expect(tester.getTopLeft(cards.first).dy, 138);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('阅读模式下评论和引用分别打开两层正文，滚动收起写评论栏并逐层恢复位置', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(368, 750);
+    tester.view.padding = const FakeViewPadding(top: 28, bottom: 22);
+    final dir = Directory.systemTemp.createTempSync('hobo-detail-');
+    final app = (await tester.runAsync(() => previewApp(dir)))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('推荐').first);
+    await tester.pumpAndSettle();
+    expect(find.text('切换频道'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(StatusList).first, const Offset(0, -130));
+    await tester.pumpAndSettle();
+    final quote = find.byType(RetweetBlock);
+    final before = tester.getTopLeft(quote);
+    expect(find.text('推荐'), findsOneWidget);
+    final list = tester.widget<ListView>(
+      find
+          .descendant(
+            of: find.byType(StatusList).first,
+            matching: find.byType(ListView),
+          )
+          .first,
+    );
+    expect(list.padding!.resolve(TextDirection.ltr).bottom, 22);
+    final comment = find.descendant(
+      of: find.byType(ActionRow).at(1),
+      matching: find.text('34'),
+    );
+    await tester.tap(comment);
+    await tester.pumpAndSettle();
+    expect(find.text('正文'), findsOneWidget);
+    expect(find.text('评论 34'), findsOneWidget);
+    expect(find.text('写评论…'), findsOneWidget);
+    expect(find.byType(CompactDock), findsNothing);
+    final firstComment = find.byType(CommentTile).first;
+    final text = find
+        .descendant(of: firstComment, matching: find.byType(WeiboText))
+        .first;
+    expect(tester.widget<WeiboText>(text).style?.fontSize, 12.5);
+    app.settings.adjustFontTuning(FontCategory.comment, scaleSteps: 2);
+    await tester.pumpAndSettle();
+    expect(tester.widget<WeiboText>(text).style?.fontSize, closeTo(13.75, .01));
+    await tester.tap(find.textContaining('周末见，记得带水', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('全部回复'), findsOneWidget);
+    await tester.tap(find.byType(HoboBackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('按热度'));
+    await tester.pumpAndSettle();
+    expect(find.text('按时间'), findsOneWidget);
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, -66),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('写评论…'), findsNothing);
+    final offset = tester.getTopLeft(quote);
+    await tester.tap(quote);
+    await tester.pumpAndSettle();
+    expect(find.text('评论 340'), findsOneWidget);
+    expect(find.text('按热度'), findsOneWidget);
+    expect(find.text('写评论…'), findsOneWidget);
+    expect(find.textContaining('接驳车在哪', findRichText: true), findsOneWidget);
+    await tester.tap(find.byType(HoboBackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('按时间'), findsOneWidget);
+    expect(tester.getTopLeft(quote), offset);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 56));
+    await tester.pumpAndSettle();
+    expect(find.text('写评论…'), findsOneWidget);
+    await tester.tap(find.byType(HoboBackButton));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(quote), before);
+    expect(
+      tester.getTopLeft(find.byType(CompactDock)).dy,
+      greaterThanOrEqualTo(750),
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('阅读模式在 320dp 窄屏和 130% 字号下仍可操作，隐藏标识同步到评论', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 800);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final quote = _post('b', '刚刚');
+    final post = _post('a', '刚刚', quote: quote);
+    var more = false;
+    await tester.pumpWidget(
+      _host(
+        settings,
+        SingleChildScrollView(
+          child: Column(
+            children: [
+              StatusCard(status: post, onLongPress: () => more = true),
+              CommentTile(
+                comment: Comment(
+                  id: 'reply',
+                  user: post.user,
+                  likes: 129000,
+                  textHtml: '评论内容',
+                ),
+                style: CommentStyle.merged,
+                authorId: 'author',
+                onLike: () {},
+                onReply: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.bySemanticsLabel('更多'));
+    expect(more, isTrue);
+    expect(find.byType(FanBadgeChip), findsNWidgets(2));
+    settings
+      ..applyHideFanBadge(true)
+      ..applyHideMembership(true)
+      ..applyHideVerified(true);
+    await tester.pumpAndSettle();
+    expect(find.byType(FanBadgeChip), findsNothing);
+    expect(find.byType(VerifiedBadge), findsNothing);
+    expect(find.byType(MemberBadge), findsNothing);
+    expect(find.text('博主'), findsOneWidget);
   });
 }

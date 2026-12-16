@@ -130,7 +130,7 @@ Status _post(
     retweeted: quote,
     reposts: 5 * id,
     comments: 17 * id,
-    attitudes: 218 - 11 * id,
+    attitudes: id == 20 ? 312 : 218 - 11 * id,
     media: [
       for (final i in images)
         StatusMedia.pic(
@@ -193,6 +193,19 @@ class _PreviewRepo extends Repo {
       .firstOrNull;
 
   @override
+  Future<CommentPage> commentReplies(
+    String cid, {
+    String uid = '',
+    String? maxId,
+    int maxIdType = 0,
+    bool force = false,
+  }) async {
+    final id = cid.substring(1).split('-').first;
+    final page = await comments(id, mid: id);
+    return CommentPage(page.items.first.replies, '', 0);
+  }
+
+  @override
   Future<CommentPage> comments(
     String id, {
     required String mid,
@@ -202,15 +215,42 @@ class _PreviewRepo extends Repo {
     int maxIdType = 0,
     int page = 1,
     bool force = false,
-  }) async => const CommentPage(
+  }) async => CommentPage(
     [
       Comment(
-        id: 'c1',
-        user: User(id: 'u7', name: '小满'),
-        textHtml: '谢谢分享！周末见。',
-        createdAt: '刚刚',
+        id: 'c$id-1',
+        user: User(id: 'u7', name: '小满', avatar: _url(1)),
+        textHtml: id == '20' ? '接驳车在哪一站上车？' : '谢谢分享！周末见。',
+        createdAt: '5分钟前',
+        region: '浙江',
         likes: 12,
+        replyCount: 1,
+        replies: [
+          Comment(
+            id: 'reply-$id',
+            user: User(id: 'u$id', name: id == '20' ? '徒步小分队' : '南风来信'),
+            textHtml: id == '20' ? '观景台东侧，下楼梯就能看到。' : '周末见，记得带水。',
+          ),
+        ],
       ),
+      for (final (i, entry) in const [
+        ('小溪', '昨天刚走过，竹林那一段特别凉快。'),
+        ('云朵收集站', '周末带上相机去看看。'),
+        ('山野手记', '北门入口有饮水点，出发前可以补水。'),
+        ('木棉', '这条路很适合清晨走。'),
+        ('叶子', '雨后石阶会有些滑，大家注意安全。'),
+        ('小林', '收藏啦。'),
+        ('行云', '下次去试试这条路线。'),
+        ('汀兰', '沿途也有不少适合休息的地方。'),
+      ].indexed)
+        Comment(
+          id: 'c$id-${i + 2}',
+          user: User(id: 'h$i', name: entry.$1, avatar: _url(i % 4)),
+          textHtml: entry.$2,
+          createdAt: '${i + 7}分钟前',
+          region: '江苏',
+          likes: 9 - i,
+        ),
     ],
     '',
     0,

@@ -14,6 +14,7 @@ import '../theme.dart';
 import 'common.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
+import 'reading_style.dart';
 import 'remote_image.dart';
 import 'weibo_text.dart';
 
@@ -177,7 +178,7 @@ class StatusCard extends StatelessWidget {
     final density = context.select<Settings?, FeedDensity?>((s) {
       final flat = detail
           ? s?.commentStyle == CommentStyle.merged
-          : s?.flatFeed == true;
+          : s?.denseFeed == true;
       return flat ? s!.feedDensity : null;
     });
     final mediaMode = detail
@@ -185,8 +186,10 @@ class StatusCard extends StatelessWidget {
         : context.select<Settings?, FeedMediaMode>(
             (s) => s?.feedMediaMode ?? FeedMediaMode.normal,
           );
-    final gap = density?.gap;
-    final content = Column(
+    final reading = detail ? context.readingDetail : context.readingFeed;
+    final gap = reading ? density!.gap + 2 : density?.gap;
+    final inset = reading ? density!.horizontal + 2 : 0.0;
+    final main = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _Header(
@@ -198,12 +201,18 @@ class StatusCard extends StatelessWidget {
         SizedBox(height: gap ?? 8),
         WeiboText(
           html: status.textHtml,
+          linkColor: reading ? context.readingLink : null,
           style: context.tuneText(
             AppTextStyle.body,
             FontCategory.body,
-            fontSize: density?.fontSize ?? 16,
-            height: density?.lineHeight ?? 1.42,
-            color: context.colorScheme.onSurface,
+            fontSize: reading
+                ? density!.fontSize - 1.5
+                : density?.fontSize ?? 16,
+            height: reading
+                ? density!.lineHeight + .06
+                : density?.lineHeight ?? 1.42,
+            defaultWeight: reading ? FontWeight.w400 : null,
+            color: reading ? context.readingInk : context.colorScheme.onSurface,
           ),
           maxLines: detail ? 400 : 10,
           onLink: onLink,
@@ -249,6 +258,18 @@ class StatusCard extends StatelessWidget {
           SizedBox(height: gap ?? 10),
           _VoteTag(voteId: status.voteId),
         ],
+      ],
+    );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (reading)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: main,
+          )
+        else
+          main,
         if (status.retweeted != null) ...[
           SizedBox(height: gap ?? 10),
           RetweetBlock(
@@ -279,7 +300,10 @@ class StatusCard extends StatelessWidget {
             onComment: onComment,
             onRepost: onRepost,
             onFavorite: onFavorite,
-            onMore: onMore,
+            onMore:
+                onMore ??
+                (reading && !detail && onFavorite == null ? onLongPress : null),
+            reading: reading,
             compact: !detail,
           ),
         ],
@@ -291,6 +315,38 @@ class StatusCard extends StatelessWidget {
         onLongPress: onLongPress,
         selected: selected,
         child: content,
+      );
+    }
+    if (reading) {
+      return Padding(
+        padding: detail
+            ? EdgeInsets.zero
+            : const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onOpen,
+          onLongPress: onLongPress,
+          child: Container(
+            padding: EdgeInsets.only(
+              top: density.vertical + 2,
+              bottom: showActions
+                  ? 4
+                  : status.retweeted == null
+                  ? 10
+                  : 0,
+            ),
+            decoration: BoxDecoration(
+              color: selected
+                  ? Color.alphaBlend(
+                      context.readingLink.withValues(alpha: .10),
+                      context.paper,
+                    )
+                  : context.paper,
+              borderRadius: detail ? null : BorderRadius.circular(8),
+            ),
+            child: content,
+          ),
+        ),
       );
     }
     final scheme = context.colorScheme;
@@ -333,6 +389,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = status.user;
+    final reading = density != null && context.readingFeed;
     final (hideVerified, hideMembership, hideFan, timeOnly) = context.select(
       (Settings? s) => (
         s?.hideVerified ?? false,
@@ -376,15 +433,16 @@ class _Header extends StatelessWidget {
                         style: context.tuneText(
                           AppTextStyle.subheadline,
                           FontCategory.author,
-                          emphasized: true,
-                          fontSize: 15,
+                          emphasized: !reading,
+                          defaultWeight: reading ? FontWeight.w500 : null,
+                          fontSize: reading ? density!.fontSize - 2.5 : 15,
                           color: context.colorScheme.onSurface,
                         ),
                       ),
                     ),
                     if (!hideVerified && user?.verified == true) ...[
                       const SizedBox(width: 4),
-                      const VerifiedBadge(),
+                      VerifiedBadge(size: reading ? 12 : 14),
                     ],
                     if (!hideMembership &&
                         user != null &&
@@ -403,10 +461,14 @@ class _Header extends StatelessWidget {
                   meta,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.caption1.of(context).copyWith(
-                    fontSize: 12,
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(
+                        fontSize: reading ? 10 : 12,
+                        color: reading
+                            ? context.readingMeta
+                            : context.colorScheme.onSurfaceVariant,
+                      ),
                 ),
               ],
             ),
@@ -550,6 +612,7 @@ class PicGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (pics.isEmpty) return const SizedBox.shrink();
+    final reading = context.readingFeed;
     final items = _taggedPics;
     final columns = _columns;
     return LayoutBuilder(
@@ -575,7 +638,11 @@ class PicGrid extends StatelessWidget {
               child: _SinglePic(
                 pic: pic,
                 hero: hero,
-                radius: maxImageHeight == null ? AppCorner.md : 10,
+                radius: reading
+                    ? 4
+                    : maxImageHeight == null
+                    ? AppCorner.md
+                    : 10,
                 aspectRatio: maxImageHeight == null
                     ? aspect
                     : math.max(aspect, width / maxImageHeight!),
@@ -606,7 +673,9 @@ class PicGrid extends StatelessWidget {
                       Expanded(
                         child: col < slice.length
                             ? _PicTile(
-                                radius: maxImageHeight == null
+                                radius: reading
+                                    ? 4
+                                    : maxImageHeight == null
                                     ? AppCorner.md
                                     : 8,
                                 pic: slice[col],
@@ -1320,20 +1389,50 @@ class RetweetBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reading = density != null && context.readingFeed;
+    final nameStyle = context.tuneText(
+      AppTextStyle.caption1,
+      FontCategory.author,
+      fontSize: reading ? density!.fontSize - 1.5 : 12,
+      color: reading ? context.readingLink : context.colorScheme.primary,
+    );
+    final author = GestureDetector(
+      onTap: status.user == null ? null : () => onUser?.call(status.user!),
+      child: Text(
+        '@${status.user?.name ?? ''}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: nameStyle,
+      ),
+    );
     return GestureDetector(
       onTap: onOpen,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        padding: density == null
+        width: reading ? double.infinity : null,
+        padding: reading
+            ? EdgeInsets.fromLTRB(
+                density!.horizontal,
+                7,
+                density!.horizontal + 2,
+                7,
+              )
+            : density == null
             ? const EdgeInsets.all(10)
             : const EdgeInsets.fromLTRB(8, 4, 2, 4),
         decoration: density != null
             ? BoxDecoration(
-                color: context.colorScheme.primary.withValues(alpha: 0.035),
+                color: reading
+                    ? context.insetPaper
+                    : context.colorScheme.primary.withValues(alpha: 0.035),
                 border: Border(
                   left: BorderSide(
                     width: 2,
-                    color: context.colorScheme.primary.withValues(alpha: 0.45),
+                    color:
+                        (reading
+                                ? context.readingLink
+                                : context.colorScheme.primary)
+                            .withValues(alpha: 0.45),
                   ),
                 ),
               )
@@ -1346,40 +1445,38 @@ class RetweetBlock extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Flexible(
-                  child: GestureDetector(
-                    onTap: status.user == null
-                        ? null
-                        : () => onUser?.call(status.user!),
-                    child: Text(
-                      '@${status.user?.name ?? ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.tuneText(
-                        AppTextStyle.caption1,
-                        FontCategory.author,
-                        fontSize: 12,
-                        color: context.colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                ),
-                if (status.isEdited) ...[
-                  const SizedBox(width: 6),
-                  _EditedTag(onTap: onEditHistory, compact: true),
+            if (!reading || status.isEdited) ...[
+              Row(
+                children: [
+                  Flexible(child: author),
+                  if (status.isEdited) ...[
+                    const SizedBox(width: 6),
+                    _EditedTag(onTap: onEditHistory, compact: true),
+                  ],
                 ],
-              ],
-            ),
-            const SizedBox(height: 4),
+              ),
+              const SizedBox(height: 4),
+            ],
             WeiboText(
               html: status.textHtml,
+              linkColor: reading ? context.readingLink : null,
+              prefix: reading && !status.isEdited && status.user != null
+                  ? WidgetSpan(
+                      alignment: PlaceholderAlignment.baseline,
+                      baseline: TextBaseline.alphabetic,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: author,
+                      ),
+                    )
+                  : null,
               style: context.tuneText(
                 AppTextStyle.body,
                 FontCategory.retweet,
-                fontSize: 14,
-                height: density?.lineHeight ?? 1.4,
+                fontSize: reading ? density!.fontSize - 1.75 : 14,
+                height: reading
+                    ? density!.lineHeight + .06
+                    : density?.lineHeight ?? 1.4,
                 color: context.colorScheme.onSurfaceVariant,
               ),
               maxLines: 6,
@@ -1397,6 +1494,15 @@ class RetweetBlock extends StatelessWidget {
                       onLink?.call(url);
                     },
             ),
+            if (reading) ...[
+              const SizedBox(height: 5),
+              Text(
+                '转发 ${status.reposts}  |  评论 ${status.comments}  |  赞 ${status.attitudes}',
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(fontSize: 10, color: context.readingMeta),
+              ),
+            ],
             if (status.media.isNotEmpty) ...[
               const SizedBox(height: 6),
               StatusMediaView(
@@ -1432,6 +1538,7 @@ class ActionRow extends StatelessWidget {
     required this.status,
     this.onLike,
     this.compact = true,
+    this.reading = false,
     this.height = 40,
     this.onComment,
     this.onRepost,
@@ -1442,6 +1549,7 @@ class ActionRow extends StatelessWidget {
   final Status status;
   final VoidCallback? onLike;
   final bool compact;
+  final bool reading;
   final double height;
   final VoidCallback? onComment;
   final VoidCallback? onRepost;
@@ -1458,7 +1566,8 @@ class ActionRow extends StatelessWidget {
             child: _ActionButton(
               height: height,
               expand: true,
-              glyph: HoboGlyphs.repost,
+              reading: reading,
+              glyph: reading ? HoboGlyphs.readingRepost : HoboGlyphs.repost,
               label: compact ? '${status.reposts}' : '转发 ${status.reposts}',
               semanticLabel: '转发 ${status.reposts}',
               onPressed: onRepost,
@@ -1470,7 +1579,8 @@ class ActionRow extends StatelessWidget {
             child: _ActionButton(
               height: height,
               expand: true,
-              glyph: HoboGlyphs.comment,
+              reading: reading,
+              glyph: reading ? HoboGlyphs.readingComment : HoboGlyphs.comment,
               label: compact ? '${status.comments}' : '评论 ${status.comments}',
               semanticLabel: '评论 ${status.comments}',
               onPressed: onComment,
@@ -1482,7 +1592,8 @@ class ActionRow extends StatelessWidget {
             child: _ActionButton(
               height: height,
               expand: true,
-              glyph: HoboGlyphs.like,
+              reading: reading,
+              glyph: reading ? HoboGlyphs.readingHeart : HoboGlyphs.like,
               label: compact ? '${status.attitudes}' : '赞 ${status.attitudes}',
               semanticLabel: status.liked
                   ? '取消赞 ${status.attitudes}'
@@ -1509,15 +1620,24 @@ class ActionRow extends StatelessWidget {
             ),
           ),
         if (onMore != null)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onMore,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: GlyphIcon(
-                HoboGlyphs.more,
-                size: 20,
-                color: context.colorScheme.onSurfaceVariant,
+          Semantics(
+            label: '更多',
+            button: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onMore,
+              child: SizedBox(
+                width: reading ? 60 : 36,
+                height: height,
+                child: Center(
+                  child: GlyphIcon(
+                    HoboGlyphs.more,
+                    size: 20,
+                    color: reading
+                        ? context.readingMeta
+                        : context.colorScheme.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           ),
@@ -1539,6 +1659,7 @@ class _ActionButton extends StatelessWidget {
   const _ActionButton({
     required this.height,
     this.expand = false,
+    this.reading = false,
     required this.glyph,
     required this.label,
     required this.semanticLabel,
@@ -1550,6 +1671,7 @@ class _ActionButton extends StatelessWidget {
 
   final double height;
   final bool expand;
+  final bool reading;
   final Glyph glyph;
   final String label;
   final String semanticLabel;
@@ -1564,7 +1686,9 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = color ?? context.colorScheme.onSurfaceVariant;
+    final tint =
+        color ??
+        (reading ? context.readingMeta : context.colorScheme.onSurfaceVariant);
     return Semantics(
       button: true,
       label: semanticLabel,
@@ -1580,12 +1704,13 @@ class _ActionButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _ActionGlyph(
+                size: reading ? 19 : 17,
                 glyph: glyph,
                 filled: filled,
                 animateFill: animateFill,
                 color: tint,
               ),
-              const SizedBox(width: 4),
+              SizedBox(width: reading ? 5 : 4),
               Flexible(
                 child: Text(
                   label,
@@ -1593,7 +1718,7 @@ class _ActionButton extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyle.caption1
                       .of(context)
-                      .copyWith(fontSize: 12, color: tint),
+                      .copyWith(fontSize: reading ? 10.5 : 12, color: tint),
                 ),
               ),
             ],
@@ -1606,7 +1731,9 @@ class _ActionButton extends StatelessWidget {
 
 /// 图标本体：可切换态用 prism 的 [AnimatedGlyph] 做填充过渡，普通按钮直接画静态描边。
 class _ActionGlyph extends StatelessWidget {
+  final double size;
   const _ActionGlyph({
+    required this.size,
     required this.glyph,
     required this.filled,
     required this.animateFill,
@@ -1621,7 +1748,7 @@ class _ActionGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final icon = IconTheme.merge(
-      data: IconThemeData(color: color, size: 17),
+      data: IconThemeData(color: color, size: size),
       child: !animateFill || context.disableAnimations
           ? GlyphIcon(glyph, fill: filled ? 1 : 0)
           : AnimatedGlyph(glyph: glyph, filled: filled),

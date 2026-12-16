@@ -291,8 +291,8 @@ void main() {
           .text
           .style!;
 
-      expect(styleOf('主微博正文样例').fontSize, closeTo(14.5, 0.01));
-      expect(styleOf('原微博转发样例').fontSize, closeTo(14.0, 0.01));
+      expect(styleOf('主微博正文样例').fontSize, closeTo(13.0, 0.01));
+      expect(styleOf('原微博转发样例').fontSize, closeTo(12.75, 0.01));
 
       settings.adjustFontTuning(FontCategory.body, scaleSteps: 2);
       settings.adjustFontTuning(
@@ -302,8 +302,8 @@ void main() {
       );
       await tester.pump();
 
-      expect(styleOf('主微博正文样例').fontSize, closeTo(14.5 * 1.1, 0.01));
-      expect(styleOf('原微博转发样例').fontSize, closeTo(14.0 * 0.9, 0.01));
+      expect(styleOf('主微博正文样例').fontSize, closeTo(13.0 * 1.1, 0.01));
+      expect(styleOf('原微博转发样例').fontSize, closeTo(12.75 * 0.9, 0.01));
       expect(styleOf('原微博转发样例').fontWeight, FontWeight.w600);
     });
   });
