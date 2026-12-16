@@ -1,0 +1,218 @@
+/// 在临时目录和独立偏好中预览真实首页、看图页和详情页。
+/// flutter run -t tool/dense_feed_preview.dart
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/widgets.dart';
+import 'package:hobo/app.dart';
+import 'package:hobo/data/follow_tags.dart';
+import 'package:hobo/data/image_disk_cache.dart';
+import 'package:hobo/data/models.dart';
+import 'package:hobo/data/repo.dart';
+import 'package:hobo/data/settings.dart';
+import 'package:hobo/data/store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setPrefix('hobo.preview.');
+  runApp(
+    await previewApp(await Directory.systemTemp.createTemp('hobo-preview-')),
+  );
+}
+
+Future<HoboApp> previewApp(Directory dir) async {
+  final settings = Settings(await SharedPreferences.getInstance())
+    ..applyAutoCheckUpdate(false)
+    ..applyFeedTab(const FeedTabSelection(FeedTabItem.recommend));
+  final store = await Store.open(dir);
+  final tags = FollowTags(store);
+  await ImageDiskCache.init(dir);
+  for (var i = 0; i < 4; i++) {
+    await _illustration(dir, i);
+  }
+  final repo = _PreviewRepo(store: store, settings: settings, followTags: tags);
+  return HoboApp(
+    settings: settings,
+    store: store,
+    followTags: tags,
+    repo: repo,
+  );
+}
+
+String _url(int index) => 'https://preview.invalid/scene-$index.png';
+
+// 预先填充临时图片缓存，不需要账号和外部图床。
+Future<void> _illustration(Directory dir, int index) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  final colors = [
+    [0xff587fa2, 0xffffd8b1, 0xff385b70, 0xff163748],
+    [0xffaaa0c4, 0xffffcdc3, 0xff745c86, 0xff352f51],
+    [0xff549797, 0xfff4e4af, 0xff397475, 0xff183e42],
+    [0xffdd906e, 0xfff8dca2, 0xffad5c49, 0xff542f34],
+  ][index].map(Color.new).toList();
+  canvas.drawPaint(
+    Paint()
+      ..shader = ui.Gradient.linear(
+        Offset.zero,
+        const Offset(0, 342),
+        colors.take(2).toList(),
+      ),
+  );
+  canvas.drawCircle(
+    Offset(540 - index * 90.0, 133),
+    47,
+    Paint()..color = const Color(0xfffff2d0),
+  );
+  for (var i = 0; i < 5; i++) {
+    final path = Path()..moveTo(0, 420);
+    for (var j = 0; j < 16; j++) {
+      path.lineTo(
+        j * 48,
+        166 +
+            i * 44.0 +
+            ((j * 71 + i * 43 + index * 13) % 91) -
+            (j - 8).abs() * 8,
+      );
+    }
+    path
+      ..lineTo(720, 420)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = Color.lerp(
+          colors[2],
+          colors[3],
+          i / 4,
+        )!.withValues(alpha: 0.4 + 0.15 * i),
+    );
+  }
+  final image = await recorder.endRecording().toImage(720, 420);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  final key = sha256.convert(utf8.encode(_url(index)));
+  await File('${dir.path}/images/$key')
+      .writeAsBytes(bytes!.buffer.asUint8List());
+}
+
+Status _post(
+  int id,
+  String name,
+  String body,
+  int minutes, {
+  List<int> images = const [],
+  Status? quote,
+}) {
+  final time = DateTime.now().subtract(Duration(minutes: minutes));
+  return Status(
+    id: '$id',
+    mid: '$id',
+    textHtml: body,
+    createdAt: '${time.millisecondsSinceEpoch}',
+    source: id.isEven ? '微博网页版' : 'Android',
+    region: '发布于 浙江',
+    user: User(
+      id: 'u$id',
+      name: name,
+      avatar: _url(id % 4),
+      verified: id.isOdd,
+      mbtype: id == 1 ? 12 : 0,
+      mbrank: id == 1 ? 6 : 0,
+      svip: id == 1,
+      fanBadge: id == 2 ? const FanBadge(tier: FanTier.iron, level: 3) : null,
+    ),
+    retweeted: quote,
+    reposts: 5 * id,
+    comments: 17 * id,
+    attitudes: 218 - 11 * id,
+    media: [
+      for (final i in images)
+        StatusMedia.pic(
+          Pic(thumb: _url(i), large: _url(i), width: 720, height: 420),
+        ),
+    ],
+  );
+}
+
+class _PreviewRepo extends Repo {
+  _PreviewRepo({
+    required super.store,
+    required super.settings,
+    required super.followTags,
+  });
+
+  final posts = [
+    _post(1, '山野观察室', '清晨六点，山谷的雾终于散了。沿着山脊向东走，正好遇上今天的第一束光。', 8, images: [0]),
+    _post(
+      2,
+      '南风来信',
+      '收藏了，周末就走这条线。',
+      23,
+      quote: _post(
+        20,
+        '徒步小分队',
+        '从北门出发，经过竹林和溪谷，到观景台大约两小时。返程可以坐接驳车，末班车下午五点。',
+        55,
+      ),
+    ),
+    _post(3, '城市慢报', '本周六起，江边步道全线开放。沿途新增了三处饮水点，骑行的朋友请留意分道标识。', 12),
+    _post(4, '阿禾的相册', '同一片山，不同的黄昏。', 36, images: [1, 2, 3]),
+    _post(5, '街角放映室', '今晚七点半，老街广场有一场露天电影。带上折叠椅，早点来占个好位置。', 48),
+    _post(6, '空白书店', '新书架装好了，窗边那排留给旅行和自然。', 74, images: [2]),
+  ];
+
+  @override
+  Future<FeedPage> container(
+    String cid, {
+    String? sinceId,
+    Map<String, String> extra = const {},
+    bool force = false,
+    String? cookie,
+    String? allowPromotedUid,
+  }) async => FeedPage(posts, null);
+
+  @override
+  Future<List<HotItem>> hot({
+    HotBoard board = HotBoard.realtime,
+    bool force = false,
+  }) async => const [];
+
+  @override
+  Future<bool> like(String id, {required bool liked}) async => true;
+
+  @override
+  Future<Status?> detail(String id, {bool force = false}) async => posts
+      .expand((p) => [p, ?p.retweeted])
+      .where((p) => p.id == id)
+      .firstOrNull;
+
+  @override
+  Future<CommentPage> comments(
+    String id, {
+    required String mid,
+    String uid = '',
+    CommentSort sort = CommentSort.hot,
+    String? maxId,
+    int maxIdType = 0,
+    int page = 1,
+    bool force = false,
+  }) async => const CommentPage(
+    [
+      Comment(
+        id: 'c1',
+        user: User(id: 'u7', name: '小满'),
+        textHtml: '谢谢分享！周末见。',
+        createdAt: '刚刚',
+        likes: 12,
+      ),
+    ],
+    '',
+    0,
+  );
+}

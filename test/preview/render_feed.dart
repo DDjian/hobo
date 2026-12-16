@@ -1,0 +1,80 @@
+/// 无需 Android 设备，运行 flutter test test/preview/render_feed.dart。
+/// 输出在 build/feed-preview。如未安装 Noto，使用 --dart-define=PREVIEW_FONT=字体路径。
+library;
+
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hobo/data/settings.dart';
+import 'package:hobo/ui/widgets/status_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../tool/dense_feed_preview.dart';
+
+void main() {
+  testWidgets('渲染 390 × 844 dp 首页对照图', (tester) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(780, 1688);
+    SharedPreferences.setMockInitialValues({});
+    final output = Directory('build/feed-preview')..createSync(recursive: true);
+    final dir = Directory.systemTemp.createTempSync('hobo-render-');
+    final app = (await tester.runAsync(() async {
+      const custom = String.fromEnvironment('PREVIEW_FONT');
+      const noto = '/usr/share/fonts/opentype/noto/NotoSansCJK';
+      final fonts = FontLoader('Roboto');
+      for (final path
+          in custom.isNotEmpty
+              ? [custom]
+              : ['$noto-Regular.ttc', '$noto-Bold.ttc']) {
+        fonts.addFont(File(path).readAsBytes().then(ByteData.sublistView));
+      }
+      await fonts.load();
+      return previewApp(dir);
+    }))!;
+    addTearDown(() {
+      app.repo.dispose();
+      dir.deleteSync(recursive: true);
+    });
+    final key = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(key: key, child: app));
+    for (final name in ['flat', 'collapsed', 'card']) {
+      app.settings
+        ..applyFeedMediaMode(
+          name == 'collapsed' ? FeedMediaMode.collapsed : FeedMediaMode.normal,
+        )
+        ..applyFeedLayout(name == 'card' ? FeedLayout.card : FeedLayout.flat)
+        ..applyCompactNavigation(name != 'card');
+      await tester.pumpAndSettle();
+      expect(find.byType(StatusCard), findsWidgets);
+      // 文件读取和图片解码运行在真实时钟上，逐帧等待所有图像就绪。
+      for (var pass = 0; pass < 50; pass++) {
+        final images = tester.widgetList<RawImage>(find.byType(RawImage));
+        if (images.isNotEmpty &&
+            images.every((image) => image.image != null) &&
+            PaintingBinding.instance.imageCache.pendingImageCount == 0) {
+          break;
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(RawImage), findsWidgets);
+      await tester.runAsync(() async {
+        final boundary =
+            key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+        final pic = await boundary.toImage(pixelRatio: 2);
+        final data = await pic.toByteData(format: ui.ImageByteFormat.png);
+        pic.dispose();
+        await File('${output.path}/$name.png')
+            .writeAsBytes(data!.buffer.asUint8List());
+      });
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+}

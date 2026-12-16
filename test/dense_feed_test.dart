@@ -1,0 +1,357 @@
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hobo/data/models.dart';
+import 'package:hobo/data/settings.dart';
+import 'package:hobo/ui/localizations.dart';
+import 'package:hobo/ui/pages/settings_page.dart';
+import 'package:hobo/ui/shell.dart';
+import 'package:hobo/ui/theme.dart';
+import 'package:hobo/ui/widgets/common.dart';
+import 'package:hobo/ui/widgets/feed_list.dart';
+import 'package:hobo/ui/widgets/remote_image.dart';
+import 'package:hobo/ui/widgets/status_card.dart';
+import 'package:hobo/ui/widgets/weibo_text.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../tool/dense_feed_preview.dart';
+
+const _pic = Pic(thumb: '', large: '', width: 450, height: 960);
+const _video = VideoInfo(title: '片段', cover: '', url: 'video.mp4');
+Status _post(
+  String id,
+  String time, {
+  List<StatusMedia> media = const [],
+  Status? quote,
+}) => Status(
+  id: id,
+  mid: id,
+  textHtml: '正文$id',
+  createdAt: time,
+  source: '客户端',
+  region: '浙江',
+  user: const User(
+    id: 'author',
+    name: '作者',
+    verified: true,
+    mbtype: 12,
+    mbrank: 4,
+    svip: true,
+    fanBadge: FanBadge(tier: FanTier.gold),
+  ),
+  media: media,
+  retweeted: quote,
+);
+
+Widget _host(Settings settings, Widget child) => ChangeNotifierProvider.value(
+  value: settings,
+  child: PrismApp(
+    theme: hoboTheme(brightness: Brightness.light, accentArgb: 0),
+    localizationsDelegates: HoboUiLocalizations.delegates,
+    supportedLocales: const [Locale('zh', 'CN')],
+    locale: const Locale('zh', 'CN'),
+    builder: (context, inner) => ViewScope(
+      size: MediaQuery.sizeOf(context),
+      isMobile: true,
+      child: inner!,
+    ),
+    home: Align(
+      alignment: Alignment.topLeft,
+      child: SizedBox(width: 390, child: child),
+    ),
+  ),
+);
+
+void main() {
+  late SharedPreferences prefs;
+  late Settings settings;
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    settings = Settings(prefs);
+  });
+
+  test('默认紧凑扁平，独立偏好可读回，老用户评论覆写优先', () async {
+    expect(settings.feedLayout, FeedLayout.flat);
+    expect(settings.feedDensity, FeedDensity.compact);
+    expect(settings.feedMediaMode, FeedMediaMode.normal);
+    expect(settings.compactNavigation, isTrue);
+    expect(settings.commentStyle, CommentStyle.merged);
+    expect([
+      settings.newestFirst,
+      settings.timeOnly,
+      settings.hideVerified,
+      settings.hideMembership,
+      settings.hideFanBadge,
+    ], everyElement(isFalse));
+    settings.applyFeedLayout(FeedLayout.card);
+    expect(settings.commentStyle, CommentStyle.card);
+    settings
+      ..applyCommentStyle(CommentStyle.merged)
+      ..applyFeedDensity(FeedDensity.standard)
+      ..applyFeedMediaMode(FeedMediaMode.textOnly)
+      ..applyCompactNavigation(false)
+      ..applyNewestFirst(true)
+      ..applyTimeOnly(true)
+      ..applyHideVerified(true)
+      ..applyHideMembership(true)
+      ..applyHideFanBadge(true);
+    final restored = Settings(prefs);
+    expect(restored.feedLayout, FeedLayout.card);
+    expect(restored.feedDensity, FeedDensity.standard);
+    expect(restored.feedMediaMode, FeedMediaMode.textOnly);
+    expect(restored.compactNavigation, isFalse);
+    expect(restored.commentStyle, CommentStyle.merged);
+    expect([
+      restored.newestFirst,
+      restored.timeOnly,
+      restored.hideVerified,
+      restored.hideMembership,
+      restored.hideFanBadge,
+    ], everyElement(isTrue));
+    restored.applyCommentStyle(null);
+    expect(Settings(prefs).commentStyle, CommentStyle.card);
+    await prefs.setString('comment_style', 'card');
+    await prefs.setString('feed_layout', 'future-value');
+    expect(Settings(prefs).flatFeed, isTrue);
+    expect(Settings(prefs).commentStyle, CommentStyle.card);
+  });
+
+  test('跨页按时间稳定倒排，保留游标、原始顺序和点赞更新', () async {
+    String? seen;
+    final feed =
+        FeedController((cursor, {required force}) async {
+          seen = cursor;
+          return FeedPage([
+            _post('new', '9000'),
+            _post('equal', '4000'),
+          ], 'next');
+        })..restore([
+          _post('old', '1000'),
+          _post('unknown', ''),
+          _post('first', '4000'),
+        ], cursor: 'saved');
+    addTearDown(feed.dispose);
+    expect(feed.displayItems(true).first.id, 'first');
+    await feed.loadMore();
+    expect(seen, 'saved');
+    expect(feed.cursor, 'next');
+    expect(feed.displayItems(true).map((s) => s.id), [
+      'new',
+      'first',
+      'equal',
+      'old',
+      'unknown',
+    ]);
+    expect(feed.displayItems(false).map((s) => s.id), [
+      'old',
+      'unknown',
+      'first',
+      'new',
+      'equal',
+    ]);
+    feed.replace(feed.items.first.copyWith(liked: true));
+    expect(feed.displayItems(true)[3].liked, isTrue);
+    feed.remove('new');
+    expect(feed.displayItems(true).first.id, 'first');
+  });
+
+  testWidgets('三档尺寸、转发竖线、单图 Hero 和卡片回切', (tester) async {
+    final status = _post(
+      'a',
+      '刚刚',
+      media: const [StatusMedia.pic(_pic)],
+      quote: _post('b', '刚刚'),
+    );
+    final feed = FeedController(
+      (_, {required force}) async => const FeedPage([], null),
+    )..restore([status, _post('c', '刚刚')], atEnd: true);
+    addTearDown(feed.dispose);
+    String? opened;
+    await tester.pumpWidget(
+      _host(
+        settings,
+        StatusList(
+          controller: feed,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          onOpenImage: (pics, i) => opened = pics[i].heroTag,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = find.byType(StatusCard).first;
+    expect(tester.getSize(first).width, 390);
+    expect(
+      tester.getBottomLeft(first).dy,
+      tester.getTopLeft(find.byType(StatusCard).at(1)).dy,
+    );
+    final quote = find
+        .descendant(
+          of: find.byType(RetweetBlock),
+          matching: find.byType(Container),
+        )
+        .first;
+    final decoration =
+        tester.widget<Container>(quote).decoration! as BoxDecoration;
+    expect((decoration.border! as Border).left.width, 2);
+    final hero = find
+        .descendant(of: find.byType(PicGrid).first, matching: find.byType(Hero))
+        .first;
+    await tester.tap(hero);
+    expect(opened, tester.widget<Hero>(hero).tag);
+    for (final (density, size, font, leading, cap) in [
+      (FeedDensity.compact, 32.0, 14.5, 1.32, 180.0),
+      (FeedDensity.standard, 36.0, 15.0, 1.38, 220.0),
+      (FeedDensity.comfortable, 40.0, 16.0, 1.42, 320.0),
+    ]) {
+      settings.applyFeedDensity(density);
+      await tester.pump();
+      expect(tester.getSize(find.byType(Avatar).first).width, size);
+      expect(tester.getSize(find.byType(ActionRow).first).height, size);
+      final style = tester
+          .widget<WeiboText>(find.byType(WeiboText).first)
+          .style!;
+      expect(style.fontSize, font);
+      expect(style.height, leading);
+      expect(tester.getSize(hero).height, closeTo(cap, 0.01));
+    }
+    settings.applyFeedLayout(FeedLayout.card);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(first).width, 358);
+    expect(
+      find.descendant(of: first, matching: find.byType(HoboCard)),
+      findsOneWidget,
+    );
+    expect(tester.getSize(hero).height, greaterThan(220));
+  });
+
+  testWidgets('隐藏标识和来源，混排折叠可看全图、纯文本可播放，详情仍保留媒体', (tester) async {
+    final status = _post(
+      'a',
+      '刚刚',
+      media: const [
+        StatusMedia.pic(_pic),
+        StatusMedia.video(_video),
+        StatusMedia.pic(_pic),
+      ],
+    );
+    List<Pic>? opened;
+    List<VideoInfo>? played;
+    Widget host({bool detail = false}) => _host(
+      settings,
+      SingleChildScrollView(
+        child: StatusCard(
+          status: status,
+          detail: detail,
+          onImage: (pics, i) => opened = pics,
+          onVideo: (videos, i) => played = videos,
+        ),
+      ),
+    );
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+    expect(find.byType(VerifiedBadge), findsOneWidget);
+    expect(find.byType(MemberBadge), findsOneWidget);
+    expect(find.byType(FanBadgeChip), findsOneWidget);
+    expect(find.textContaining('浙江'), findsOneWidget);
+    settings
+      ..applyHideVerified(true)
+      ..applyHideMembership(true)
+      ..applyHideFanBadge(true)
+      ..applyTimeOnly(true)
+      ..applyFeedMediaMode(FeedMediaMode.collapsed);
+    await tester.pump();
+    expect(find.byType(VerifiedBadge), findsNothing);
+    expect(find.byType(MemberBadge), findsNothing);
+    expect(find.byType(FanBadgeChip), findsNothing);
+    expect(find.textContaining('客户端'), findsNothing);
+    expect(find.textContaining('浙江'), findsNothing);
+    expect(find.byType(PicGrid), findsNothing);
+    expect(find.text('片段'), findsOneWidget);
+    await tester.tap(find.text('[查看 2 张图片]'));
+    expect(opened, [_pic, _pic]);
+    settings.applyFeedMediaMode(FeedMediaMode.textOnly);
+    await tester.pump();
+    expect(find.byType(RemoteImage), findsOneWidget, reason: '只保留头像');
+    await tester.tap(find.text('[播放 1 个视频]'));
+    expect(played, [_video]);
+    await tester.pumpWidget(host(detail: true));
+    await tester.pumpAndSettle();
+    expect(find.byType(PicGrid), findsNWidgets(2));
+    expect(find.text('片段'), findsOneWidget);
+    settings.applyCommentStyle(CommentStyle.card);
+    await tester.pump();
+    expect(find.byType(HoboCard), findsOneWidget);
+  });
+
+  testWidgets('从设置分组切换媒体和导航，选择即时刷新', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        settings,
+        SingleChildScrollView(
+          child: Consumer<Settings>(
+            builder: (_, value, _) => FeedReadingSection(settings: value),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('信息流与阅读密度'), findsOneWidget);
+    await tester.tap(find.text('媒体显示模式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('图片折叠'));
+    await tester.pumpAndSettle();
+    expect(settings.feedMediaMode, FeedMediaMode.collapsed);
+    expect(find.text('图片折叠'), findsOneWidget);
+    final toggle = find.descendant(
+      of: find.ancestor(of: find.text('紧凑导航栏'), matching: find.byType(HoboRow)),
+      matching: find.byType(Switch),
+    );
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(Settings(prefs).compactNavigation, isFalse);
+  });
+
+  testWidgets('真实首页预览：导航避开手势条，随滚动隐藏，切回浮岛保留列表', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 780);
+    tester.view.padding = const FakeViewPadding(top: 28, bottom: 24);
+    final dir = Directory.systemTemp.createTempSync('hobo-home-test-');
+    final app = (await tester.runAsync(() => previewApp(dir)))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    final dock = find.byType(CompactDock);
+    final cards = find.byType(StatusCard);
+    expect(tester.getRect(dock), const Rect.fromLTWH(0, 706, 390, 74));
+    expect(tester.getTopLeft(cards.first).dy, 104);
+    expect(tester.widget<StatusCard>(cards.at(1)).status.id, '2');
+    app.settings.applyNewestFirst(true);
+    await tester.pumpAndSettle();
+    expect(tester.widget<StatusCard>(cards.at(1)).status.id, '3');
+    await tester.drag(find.byType(StatusList).first, const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(dock).dy, greaterThanOrEqualTo(780));
+    await tester.pump(const Duration(milliseconds: 720));
+    expect(app.settings.feedAnchor('', 'recommend')?.id, '3');
+    expect(app.store.feedSnapshot('', 'recommend')!.items[1].id, '2');
+    await tester.drag(find.byType(StatusList).first, const Offset(0, 460));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(dock).dy, 706);
+    app.settings.applyCompactNavigation(false);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationDock), findsOneWidget);
+    expect(tester.getTopLeft(cards.first).dy, 130);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+}
