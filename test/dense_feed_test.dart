@@ -450,7 +450,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(menu, findsNothing);
-    expect(find.text('退出 Hobo?'), findsNothing);
+    expect(find.text('退出 seebo？'), findsNothing);
     await tap(find.byTooltip('功能菜单'));
     await tap(find.descendant(of: menu, matching: find.byType(Avatar)));
     expect(tester.widget<ProfilePage>(find.byType(ProfilePage)).uid, 'u1');

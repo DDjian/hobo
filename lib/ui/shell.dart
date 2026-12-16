@@ -9,7 +9,6 @@ import 'package:provider/provider.dart';
 import '../data/notice_center.dart';
 import '../data/repo.dart';
 import '../data/settings.dart';
-import '../data/update.dart';
 import 'chrome.dart';
 import 'pages/discovery_page.dart';
 import 'pages/feed_page.dart';
@@ -17,6 +16,7 @@ import 'pages/messages_page.dart';
 import 'pages/profile_page.dart';
 import 'pages/search_page.dart';
 import 'routes.dart';
+import 'seebo_release.dart';
 import 'widgets/common.dart';
 import 'widgets/glyphs.dart';
 import 'widgets/home_drawer.dart';
@@ -98,7 +98,7 @@ class _HoboShellState extends State<HoboShell>
     if (!settings.autoCheckUpdate) return;
     await Future<void>.delayed(const Duration(milliseconds: 600));
     if (!mounted) return;
-    final result = await Updater.checkForUpdate(settings: settings);
+    final result = await SeeboRelease.checkForUpdate(settings: settings);
     if (!mounted || !result.shouldPrompt) return;
     // 只在首页本身处于前台顶层时弹窗，避免盖住登录页、看图页或视频页。
     if (_index != 0) return;
@@ -215,7 +215,7 @@ class _HoboShellState extends State<HoboShell>
     try {
       final ok = await showHoboConfirm(
         context,
-        title: '退出 Hobo?',
+        title: '退出 seebo？',
         confirmText: '是',
         cancelText: '否',
         destructive: true,

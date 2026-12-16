@@ -1,11 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// 发布签名只从仓库外的配置读取。未配置时生成未签名的 release 包。
+val seeboSigning = providers.environmentVariable("SEEBO_SIGNING_PROPERTIES").orNull?.let { path ->
+    Properties().apply { file(path).inputStream().use { load(it) } }
+}
+
 android {
-    namespace = "com.hobo.app"
+    namespace = "io.github.ddjian.seebo"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,8 +22,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.hobo.app"
+        applicationId = "io.github.ddjian.seebo"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -32,14 +38,23 @@ android {
         manifestPlaceholders["enableImpeller"] = "true"
     }
 
+    signingConfigs {
+        seeboSigning?.let { props ->
+            create("seebo") {
+                storeFile = file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword", storePassword)
+            }
+        }
+    }
+
     buildTypes {
         debug {
             manifestPlaceholders["enableImpeller"] = "false"
         }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("seebo")
         }
     }
 }

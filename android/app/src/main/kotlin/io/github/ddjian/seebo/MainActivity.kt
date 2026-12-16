@@ -1,4 +1,4 @@
-package com.hobo.app
+package io.github.ddjian.seebo
 
 import android.Manifest
 import android.content.ActivityNotFoundException
@@ -316,7 +316,7 @@ class MainActivity : FlutterActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(
                     MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Hobo",
+                    Environment.DIRECTORY_PICTURES + "/seebo",
                 )
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
@@ -356,7 +356,7 @@ class MainActivity : FlutterActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(
                     MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Hobo",
+                    Environment.DIRECTORY_PICTURES + "/seebo",
                 )
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
@@ -401,7 +401,7 @@ class MainActivity : FlutterActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(
                     MediaStore.Video.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_MOVIES + "/Hobo",
+                    Environment.DIRECTORY_MOVIES + "/seebo",
                 )
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }

@@ -1,8 +1,8 @@
 name: hobo
-description: "Hobo — 微博客户端，prism_ui 设计语言，Flutter 实现。"
+description: "seebo — 基于 Hobo 的高密度微博客户端。"
 publish_to: 'none'
 
-version: 1.19.4+33
+version: 1.0.0+1
 
 environment:
   sdk: ^3.13.5

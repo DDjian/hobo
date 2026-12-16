@@ -1,4 +1,4 @@
-package com.hobo.app
+package io.github.ddjian.seebo
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

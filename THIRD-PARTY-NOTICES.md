@@ -1,5 +1,7 @@
 # 第三方组件与许可
 
+seebo 是 [Hobo](https://github.com/ashshay/hobo) 的修改版，沿用 GPL-3.0 许可。2026 年 12 月 16 日的修改包括阅读布局、导航、搜索和独立发布配置。下列声明来自上游。
+
 Hobo 本身以 **GNU General Public License v3.0** 发布（见 [`LICENSE`](LICENSE)）。
 之所以是 GPL-3.0 而不是随便挑一个宽松协议：项目的界面层直接链接了 FlClash 仓库里的
 `prism_ui`，而 `prism_ui` 是 GPL-3.0。把 GPL 代码静态编译进安装包再分发，
@@ -29,7 +31,7 @@ Hobo 本身以 **GNU General Public License v3.0** 发布（见 [`LICENSE`](LICE
 - **应用图标**：IconKitchen 导出的方图（`assets/icon/`），`tool/make_icons.py` 生成各密度位图。
 - **图标路径**：`lib/ui/widgets/glyphs.dart` 里的矢量路径取自
   [Material Icons](https://fonts.google.com/icons)，**Apache-2.0**。
-- **赞赏码**：`assets/donate/donate_qr.png`，仓库作者自备。
+- **赞赏码**：`assets/donate/donate_qr.png`，由上游 Hobo 作者提供，捐赠将支持原项目。
 
 ## 与 FlClash 的关系
 

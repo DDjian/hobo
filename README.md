@@ -1,35 +1,25 @@
-# Hobo
+# seebo
 
-Hobo 是 Cobo 的 **Flutter / Dart 重写版**：同一个微博客户端，界面换成 FlClash 的
-[`prism_ui`](https://github.com/chen08209/prism_ui) 设计语言（底栏 lens/jelly、卡片、
-弹层、跟手返回转场），数据接口与容错规则逐项照搬 Kotlin 版。
+[下载 Android 安装包](https://github.com/DDjian/hobo/releases/latest) · [查看本版源码](https://github.com/DDjian/hobo/tree/v1.0.0) · [上游 Hobo](https://github.com/ashshay/hobo)
 
-- 应用名：**Hobo**
-- 包名：`com.hobo.app`
-- 版本：`1.19.4+33`（界面显示 `1.19.4`）
-- 依赖：Flutter 3.47.6（Dart 3.13），`prism_ui` / `dynamic_color` 已内联在仓库 `packages/` 下
-- 仓库：<https://github.com/ashshay/hobo> · 站点：<https://ashshay.github.io/hobo/>
+seebo 是基于 Hobo 1.19.4 的第三方微博客户端。2026 年 12 月 16 日发布的 1.0.0 版重新设计了信息流、微博正文、评论、导航和发现页。
 
-## 安装包
+- 首页右滑拉出菜单，点头像进入个人主页。向左滑依次进入消息、发现和发现页的子频道。
+- 在「设置 → 信息流与阅读密度」中选择阅读模式、扁平列表或原版卡片。可以折叠图片、隐藏标识、按发布时间排序。
+- 点发现页的搜索框查看搜索历史和两列热词，点右上角的趋势图标查看分类热搜榜。
 
-| 包 | 路径 | 说明 |
-| --- | --- | --- |
-| release | `build/app/outputs/flutter-apk/app-release.apk` | 约 21 MB，`1.19.4 (33)`，**arm64 手机专用**（AOT，含最新改动） |
-| debug | `build/app/outputs/flutter-apk/app-debug.apk` | 约 189 MB，`1.19.4 (33)`，含三种 ABI，模拟器/调试用 |
+## 安装
 
-公开下载走 GitHub Releases：<https://github.com/ashshay/hobo/releases/latest>
-（资产名 `hobo-1.19.4-arm64.apk`）。
+打开[发布页](https://github.com/DDjian/hobo/releases/latest)，在 Assets 中下载 `seebo-1.0.0.apk`，在 Android 上点开安装。无需下载 Source code 压缩包。
 
-```powershell
-adb install -r build\app\outputs\flutter-apk\app-release.apk
-# 或者直接把 apk 拷到手机上点击安装
-```
+seebo 的包名为 `io.github.ddjian.seebo`，可与 Hobo 和 Hobo 紧凑版同时安装。登录状态和本地数据按应用分开保存。以后可直接安装同签名的 seebo 新版本。
 
-注意：
+## 构建与许可
 
-- release 包当前**用 debug 签名**（模板默认），要正式分发需换成自己的 keystore。
-- 只打了 `arm64-v8a`：现代手机都是 arm64；要给 armeabi-v7a / x86_64 出包需要把对应
-  `*_release.jar` 放进 `tool/engine-mirror` 再构建（见"构建注意"）。
+使用 Flutter 3.47.6、Dart 3.13 和 JDK 17。运行 `flutter pub get` 后用 `flutter build apk --release` 构建。
+如需签名，将环境变量 `SEEBO_SIGNING_PROPERTIES` 指向仓库外的 Java properties 文件。填写 `storeFile`（密钥库绝对路径）、`storePassword` 和 `keyAlias`，密钥密码不同时另填 `keyPassword`。未配置时 release 产物未签名。
+
+本项目按 [GPL-3.0](LICENSE) 发布。感谢原项目 Hobo、Cobo 和各开源组件作者，详见[第三方声明](THIRD-PARTY-NOTICES.md)。
 
 ## 快速开始
 
@@ -93,9 +83,10 @@ lib/
 │   ├── emotions.dart         表情分组（接口 + 内置兜底）
 │   ├── composer_models.dart  可见范围、话题联想、@/# 触发词
 │   ├── system_browser.dart   把网址交给系统浏览器（原生 hobo/browser 通道）
-│   └── update.dart           版本号 + GitHub 入口（站点 / Releases / API 地址的唯一真源）
+│   └── update.dart           上游版本解析与更新模型
 └── ui/
-    ├── shell.dart            底栏（微博/发现/消息/我）
+    ├── seebo_release.dart    seebo 版本与 GitHub Releases 更新入口
+    ├── shell.dart            首页 / 消息 / 发现、抽屉和原版底栏
     ├── routes.dart           所有页面入口 + 正文链接路由 + 卡片「更多」
     ├── theme.dart            prism seededColorScheme、强调色预设、Jeb_ 色相循环
     ├── nav.dart              CardPageRoute / sheet / dialog 封装
@@ -103,7 +94,7 @@ lib/
     │   ├── refresh.dart      prism 风格下拉刷新（顶部小药丸指示器）
     │   └── scroll_anchor.dart 列表续看位置：记住 / 找回上次停下的那条微博
     └── pages/                19 个页面
-android/app/src/main/kotlin/com/hobo/app/MainActivity.kt
+android/app/src/main/kotlin/io/github/ddjian/seebo/MainActivity.kt
                              系统 CookieManager 的读写通道（登录 WebView 与 App 共用）
                              + hobo/media 相册保存通道 + hobo/icon 图标形状通道
                              + hobo/browser 系统浏览器通道
@@ -121,7 +112,9 @@ tool/
 └── make_site_images.py       截图 → 站点用 WebP + 站点图标
 ```
 
-## 已实现功能
+## 上游功能参考
+
+下表保留了 Hobo 原版导航和卡片模式的说明。seebo 默认使用上文介绍的紧凑导航和阅读模式。
 
 | 模块 | 内容 |
 | --- | --- |
@@ -141,9 +134,7 @@ tool/
 
 ## 网页与更新链路
 
-设置 →「检查更新」和关于页的「检查更新」都直接打开 GitHub Pages 站点
-（`Updater.homepage`，定义在 `lib/data/update.dart`）——版本说明、更新日志和安装包
-只在站点与 Releases 里维护一份，应用里不再复述。
+seebo 从 [DDjian/hobo 的 GitHub Releases](https://github.com/DDjian/hobo/releases/latest) 检查和下载更新。下文涉及的 GitHub Pages 站点是上游项目的资料。
 
 内置网页（`lib/ui/pages/web_page.dart`）顶栏有「用浏览器打开」：把当前地址交给
 系统浏览器，用来应付第三方登录、支付、要求装 App 的下载页这类只能在浏览器里跑完的流程。
@@ -161,14 +152,14 @@ python tool/make_site_images.py      # docs/screenshots/*.png → docs/assets/*.
 
 ## 应用图标
 
-1.19.3 起图标升级为**扁平化设计**：纯红底 + 白色眼形标志 + 右上两道浅粉信号弧
+上游 Hobo 1.19.3 起图标升级为**扁平化设计**：纯红底 + 白色眼形标志 + 右上两道浅粉信号弧
 （旧版是粉橙渐变背景 + 玻璃质感）；Android 单色图标与通知图标也同步换成这套扁平造型。
 方图 `assets/icon/hobo_icon.png`，`tool/make_icons.py` 从它生成 Android 各密度的两套位图：
 
 | 形状 | 资源 | 桌面入口 |
 | --- | --- | --- |
-| 圆角矩形（默认） | `mipmap-*/ic_launcher.png` | `com.hobo.app.IconRounded` |
-| 圆形 | `mipmap-*/ic_launcher_round.png` | `com.hobo.app.IconCircle` |
+| 圆角矩形（默认） | `mipmap-*/ic_launcher.png` | `io.github.ddjian.seebo.IconRounded` |
+| 圆形 | `mipmap-*/ic_launcher_round.png` | `io.github.ddjian.seebo.IconCircle` |
 
 设置 →「外观 → 应用图标」切换，落到 `MainActivity` 的 `hobo/icon` 通道：启用一个
 `activity-alias`、停用另一个（`.MainActivity` 自己不再挂 MAIN/LAUNCHER，桌面上始终只有一枚图标）。

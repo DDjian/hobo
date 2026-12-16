@@ -1,4 +1,4 @@
-package com.hobo.app
+package io.github.ddjian.seebo
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

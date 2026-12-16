@@ -11,8 +11,8 @@ import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../../data/store.dart';
-import '../../data/update.dart';
 import '../routes.dart';
+import '../seebo_release.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
@@ -729,7 +729,7 @@ class AboutPage extends StatelessWidget {
                 HoboAppIcon(size: 76, shape: settings.iconShape),
                 const SizedBox(height: 14),
                 Text(
-                  'Hobo',
+                  'seebo',
                   style: AppTextStyle.title1.of(context).copyWith(
                     fontSize: 26,
                     fontWeight: FontWeight.w700,
@@ -738,7 +738,7 @@ class AboutPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '版本 ${Updater.versionLabel}',
+                  '版本 ${SeeboRelease.versionLabel}',
                   style: AppTextStyle.footnote.of(context).copyWith(
                     fontSize: 12,
                     color: context.colorScheme.onSurfaceVariant,
@@ -748,8 +748,8 @@ class AboutPage extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Text(
-                    'Hobo 是一个第三方微博客户端。界面基于 FlClash 的 prism_ui，'
-                    '底栏、卡片、弹层与转场与 prism 设计语言保持一致。',
+                    'seebo 是基于 Hobo 的第三方微博客户端，'
+                    '采用 Flutter 与 prism_ui，支持紧凑阅读和横滑导航。',
                     textAlign: TextAlign.center,
                     style: AppTextStyle.footnote.of(context).copyWith(
                       fontSize: 13,
@@ -793,8 +793,8 @@ class AboutPage extends StatelessWidget {
                   context,
                   title: '隐私说明',
                   message:
-                      'Hobo 不收集任何账号数据。Cookie、草稿、收藏与浏览历史都保存在本机，'
-                      '卸载应用即删除。所有请求直接发往微博接口。',
+                      '登录 Cookie、草稿与浏览历史保存在本机。'
+                      '微博功能会连接微博服务，检查更新时会访问 GitHub。',
                 ),
               ),
             ],

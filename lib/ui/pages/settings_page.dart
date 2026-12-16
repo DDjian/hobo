@@ -12,8 +12,8 @@ import '../../data/notice_center.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../../data/store.dart';
-import '../../data/update.dart';
 import '../routes.dart';
+import '../seebo_release.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/capsule.dart';
 import '../widgets/comment_tile.dart';
@@ -483,19 +483,19 @@ class _SettingsPageState extends State<SettingsPage> {
             title: '关于',
             children: [
               const HoboRow(
-                title: 'Hobo',
-                subtitle: 'prism 设计语言的微博客户端',
+                title: 'seebo',
+                subtitle: '高密度阅读的第三方微博客户端',
                 showChevron: false,
               ),
               HoboRow(
-                title: '关于 Hobo',
+                title: '关于 seebo',
                 leading: const GlyphIcon(HoboGlyphs.info, size: 20),
                 showChevron: true,
                 onPressed: () => openAbout(context),
               ),
               HoboRow(
                 title: '捐赠',
-                subtitle: '感谢支持，请作者喝杯水',
+                subtitle: '支持原项目 Hobo 的作者',
                 leading: const GlyphIcon(HoboGlyphs.like, size: 20),
                 showChevron: true,
                 onPressed: _showDonation,
@@ -531,7 +531,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  String get _version => Updater.versionLabel;
+  String get _version => SeeboRelease.versionLabel;
 
   /// 「平板模式」的副标题：说清现在是什么形态、为什么。
   String _tabletSummary(BuildContext context, Settings settings) {
@@ -762,7 +762,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _checkingUpdate = true);
     try {
       final settings = context.read<Settings>();
-      final result = await Updater.checkForUpdate(
+      final result = await SeeboRelease.checkForUpdate(
         settings: settings,
         force: true,
       );

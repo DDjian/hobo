@@ -4,6 +4,7 @@ import 'package:prism_ui/prism_ui.dart';
 import '../../data/system_browser.dart';
 import '../../data/update.dart';
 import '../routes.dart';
+import '../seebo_release.dart';
 
 /// 更新提示弹窗的返回结果。
 class UpdateDialogResult {
@@ -21,10 +22,10 @@ class UpdateDialogResult {
 
 /// 跳转到 GitHub 最新 Release 页面：优先调系统浏览器，找不到浏览器时回退到内置网页。
 Future<void> openReleasePage(BuildContext context, [UpdateInfo? info]) async {
-  final target = info?.targetReleaseUrl ?? Updater.latestReleasePage;
+  final target = SeeboRelease.pageFor(info);
   final opened = await SystemBrowser.open(target);
   if (!opened && context.mounted) {
-    openWeb(context, target, title: 'Hobo 更新');
+    openWeb(context, target, title: 'seebo 更新');
   }
 }
 

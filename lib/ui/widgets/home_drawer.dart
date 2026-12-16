@@ -223,7 +223,7 @@ class _Menu extends StatelessWidget {
             },
           ),
         ('字体与字号', () => openFontSettings(navigationContext)),
-        ('关于 Hobo', () => openAbout(navigationContext)),
+        ('关于 seebo', () => openAbout(navigationContext)),
       ],
     );
 
