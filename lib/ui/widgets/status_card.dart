@@ -1,10 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/font_scale.dart';
 import '../../data/links.dart';
 import '../../data/models.dart';
+import '../../data/settings.dart';
 import '../font_tuning.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -68,6 +72,50 @@ List<Pic> _viewImageTargets(Status status, String url) {
   return status.retweeted?.pics ?? const [];
 }
 
+/// 只把排版数值留在 UI 层。原版卡片不受密度设置影响。
+extension FeedMetrics on FeedDensity {
+  double get horizontal => switch (this) {
+    FeedDensity.compact => 10,
+    FeedDensity.standard => 12,
+    FeedDensity.comfortable => 16,
+  };
+  double get vertical => switch (this) {
+    FeedDensity.compact => 8,
+    FeedDensity.standard => 10,
+    FeedDensity.comfortable => 14,
+  };
+  double get gap => switch (this) {
+    FeedDensity.compact => 4,
+    FeedDensity.standard => 6,
+    FeedDensity.comfortable => 8,
+  };
+  double get avatar => switch (this) {
+    FeedDensity.compact => 32,
+    FeedDensity.standard => 36,
+    FeedDensity.comfortable => 40,
+  };
+  double get actionHeight => switch (this) {
+    FeedDensity.compact => 32,
+    FeedDensity.standard => 36,
+    FeedDensity.comfortable => 40,
+  };
+  double get fontSize => switch (this) {
+    FeedDensity.compact => 14.5,
+    FeedDensity.standard => 15,
+    FeedDensity.comfortable => 16,
+  };
+  double get lineHeight => switch (this) {
+    FeedDensity.compact => 1.32,
+    FeedDensity.standard => 1.38,
+    FeedDensity.comfortable => 1.42,
+  };
+  double get maxImageHeight => switch (this) {
+    FeedDensity.compact => 180,
+    FeedDensity.standard => 220,
+    FeedDensity.comfortable => 320,
+  };
+}
+
 /// prism 版微博卡片：头部（头像 / 昵称 / 时间来源）+ 正文 + 九宫格 + 视频 + 转发块 + 操作栏。
 class StatusCard extends StatelessWidget {
   const StatusCard({
@@ -126,112 +174,157 @@ class StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final user = status.user;
-    return HoboCard(
-      onPressed: onOpen,
-      onLongPress: onLongPress,
-      padding: const EdgeInsets.all(16),
-      selected: selected,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _Header(
-            status: status,
-            onUser: onUser,
-            onEditHistory: onEditHistory,
+    final density = context.select<Settings?, FeedDensity?>((s) {
+      final flat = detail
+          ? s?.commentStyle == CommentStyle.merged
+          : s?.flatFeed == true;
+      return flat ? s!.feedDensity : null;
+    });
+    final mediaMode = detail
+        ? FeedMediaMode.normal
+        : context.select<Settings?, FeedMediaMode>(
+            (s) => s?.feedMediaMode ?? FeedMediaMode.normal,
+          );
+    final gap = density?.gap;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Header(
+          density: density,
+          status: status,
+          onUser: onUser,
+          onEditHistory: onEditHistory,
+        ),
+        SizedBox(height: gap ?? 8),
+        WeiboText(
+          html: status.textHtml,
+          style: context.tuneText(
+            AppTextStyle.body,
+            FontCategory.body,
+            fontSize: density?.fontSize ?? 16,
+            height: density?.lineHeight ?? 1.42,
+            color: context.colorScheme.onSurface,
           ),
-          const SizedBox(height: 8),
-          WeiboText(
-            html: status.textHtml,
-            style: context.tuneText(
-              AppTextStyle.body,
-              FontCategory.body,
-              fontSize: 16,
-              height: 1.42,
-              color: context.colorScheme.onSurface,
-            ),
-            maxLines: detail ? 400 : 10,
-            onLink: onLink,
-            onLinkSegment: onLink == null
-                ? null
-                : (url, text) {
-                    if (_isViewImageLink(text)) {
-                      final pics = _viewImageTargets(status, url);
-                      if (pics.isNotEmpty) {
-                        onImage?.call(pics, 0);
-                        return;
-                      }
+          maxLines: detail ? 400 : 10,
+          onLink: onLink,
+          onLinkSegment: onLink == null
+              ? null
+              : (url, text) {
+                  if (_isViewImageLink(text)) {
+                    final pics = _viewImageTargets(status, url);
+                    if (pics.isNotEmpty) {
+                      onImage?.call(pics, 0);
+                      return;
                     }
-                    onLink?.call(url);
-                  },
-          ),
-          if (status.visibility != null && !status.visibility!.isPublic) ...[
-            const SizedBox(height: 8),
-            _VisibilityTag(label: status.visibility!.label),
-          ],
-          if (status.media.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            StatusMediaView(
-              media: status.media,
-              heroScope: status.id.isNotEmpty ? 's:${status.id}' : null,
-              onImage: onImage,
-              onLongPressImage: onLongPressImage,
-              onVideo: onVideo,
-            ),
-          ],
-          if (status.bigPic != null) ...[
-            const SizedBox(height: 10),
-            _BigPicBlock(
-              bigPic: status.bigPic!,
-              onTap: () => onImage?.call(
-                [Pic(thumb: status.bigPic!.url, large: status.bigPic!.url)],
-                0,
-              ),
-            ),
-          ],
-          if (status.isVote && !detail) ...[
-            const SizedBox(height: 10),
-            _VoteTag(voteId: status.voteId),
-          ],
-          if (status.retweeted != null) ...[
-            const SizedBox(height: 10),
-            RetweetBlock(
-              status: status.retweeted!,
-              heroScope: 'rt:${status.id}:${status.retweeted!.id}',
-              onOpen: onOpenQuoted == null
-                  ? null
-                  : () => onOpenQuoted!(status.retweeted!),
-              onUser: onUser,
-              onImage: onImage,
-              onLongPressImage: onLongPressImage,
-              onVideo: onVideo,
-              onLink: onLink,
-              onEditHistory: onQuotedEditHistory == null
-                  ? null
-                  : () => onQuotedEditHistory!(status.retweeted!),
-            ),
-          ],
-          if (showActions) ...[
-            const SizedBox(height: 12),
-            ActionRow(
-              status: status,
-              onLike: onLike,
-              onComment: onComment,
-              onRepost: onRepost,
-              onFavorite: onFavorite,
-              onMore: onMore,
-              compact: !detail,
-            ),
-          ],
-          if (user == null) const SizedBox.shrink(),
+                  }
+                  onLink?.call(url);
+                },
+        ),
+        if (status.visibility != null && !status.visibility!.isPublic) ...[
+          SizedBox(height: gap ?? 8),
+          _VisibilityTag(label: status.visibility!.label),
         ],
+        if (status.media.isNotEmpty) ...[
+          SizedBox(height: gap ?? 10),
+          StatusMediaView(
+            mode: mediaMode,
+            maxImageHeight: detail ? null : density?.maxImageHeight,
+            media: status.media,
+            heroScope: status.id.isNotEmpty ? 's:${status.id}' : null,
+            onImage: onImage,
+            onLongPressImage: onLongPressImage,
+            onVideo: onVideo,
+          ),
+        ],
+        if (status.bigPic != null) ...[
+          SizedBox(height: gap ?? 10),
+          _BigPicBlock(
+            bigPic: status.bigPic!,
+            mode: mediaMode,
+            maxHeight: detail ? null : density?.maxImageHeight,
+            onImage: onImage,
+          ),
+        ],
+        if (status.isVote && !detail) ...[
+          SizedBox(height: gap ?? 10),
+          _VoteTag(voteId: status.voteId),
+        ],
+        if (status.retweeted != null) ...[
+          SizedBox(height: gap ?? 10),
+          RetweetBlock(
+            density: density,
+            mode: mediaMode,
+            detail: detail,
+            status: status.retweeted!,
+            heroScope: 'rt:${status.id}:${status.retweeted!.id}',
+            onOpen: onOpenQuoted == null
+                ? null
+                : () => onOpenQuoted!(status.retweeted!),
+            onUser: onUser,
+            onImage: onImage,
+            onLongPressImage: onLongPressImage,
+            onVideo: onVideo,
+            onLink: onLink,
+            onEditHistory: onQuotedEditHistory == null
+                ? null
+                : () => onQuotedEditHistory!(status.retweeted!),
+          ),
+        ],
+        if (showActions) ...[
+          SizedBox(height: gap ?? 12),
+          ActionRow(
+            height: density?.actionHeight ?? 40,
+            status: status,
+            onLike: onLike,
+            onComment: onComment,
+            onRepost: onRepost,
+            onFavorite: onFavorite,
+            onMore: onMore,
+            compact: !detail,
+          ),
+        ],
+      ],
+    );
+    if (density == null) {
+      return HoboCard(
+        onPressed: onOpen,
+        onLongPress: onLongPress,
+        selected: selected,
+        child: content,
+      );
+    }
+    final scheme = context.colorScheme;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onOpen,
+      onLongPress: onLongPress,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: detail ? 0 : density.horizontal,
+          vertical: density.vertical,
+        ),
+        decoration: BoxDecoration(
+          color: selected ? scheme.primary.withValues(alpha: 0.09) : null,
+          border: Border(
+            bottom: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+        child: content,
       ),
     );
   }
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.status, this.onUser, this.onEditHistory});
+  final FeedDensity? density;
+  const _Header({
+    required this.density,
+    required this.status,
+    this.onUser,
+    this.onEditHistory,
+  });
 
   final Status status;
   final ValueChanged<User>? onUser;
@@ -240,20 +333,28 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = status.user;
+    final (hideVerified, hideMembership, hideFan, timeOnly) = context.select(
+      (Settings? s) => (
+        s?.hideVerified ?? false,
+        s?.hideMembership ?? false,
+        s?.hideFanBadge ?? false,
+        s?.timeOnly ?? false,
+      ),
+    );
     final meta = joinMeta([
       formatWeiboTime(status.createdAt),
       // 「1小时前」这类相对时间再补一条准确发布时间。
-      if (isRelativeWeiboTime(status.createdAt))
+      if (density == null && isRelativeWeiboTime(status.createdAt))
         formatWeiboTimeExact(status.createdAt),
-      status.source,
-      if (status.region.isNotEmpty) status.region,
+      if (!timeOnly) status.source,
+      if (!timeOnly && status.region.isNotEmpty) status.region,
     ]);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Avatar(
           url: user?.avatar ?? '',
-          size: 40,
+          size: density?.avatar ?? 40,
           onTap: user == null ? null : () => onUser?.call(user),
         ),
         const SizedBox(width: 10),
@@ -281,15 +382,17 @@ class _Header extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (user?.verified == true) ...[
+                    if (!hideVerified && user?.verified == true) ...[
                       const SizedBox(width: 4),
                       const VerifiedBadge(),
                     ],
-                    if (user != null && user.membership != Membership.none) ...[
+                    if (!hideMembership &&
+                        user != null &&
+                        user.membership != Membership.none) ...[
                       const SizedBox(width: 4),
                       MemberBadge(svip: user.membership == Membership.svip),
                     ],
-                    if (user?.fanBadge case final fanBadge?) ...[
+                    if (user?.fanBadge case final fanBadge? when !hideFan) ...[
                       const SizedBox(width: 4),
                       FanBadgeChip(badge: fanBadge),
                     ],
@@ -396,7 +499,7 @@ class _VisibilityTag extends StatelessWidget {
   }
 }
 
-/// 九宫格。单图按原图比例完整显示（竖图不裁切），两张/四张走两列，其余三列。
+/// 九宫格。单图可限高，两张/四张走两列，其余三列。
 class PicGrid extends StatelessWidget {
   const PicGrid({
     super.key,
@@ -405,6 +508,7 @@ class PicGrid extends StatelessWidget {
     this.onLongPress,
     this.hero = true,
     this.heroScope,
+    this.maxImageHeight,
     this.maxWidthFactor = 1,
   });
 
@@ -423,6 +527,7 @@ class PicGrid extends StatelessWidget {
 
   /// 整格最宽占可用宽度的比例：评论区的图比正文小一号。
   final double maxWidthFactor;
+  final double? maxImageHeight;
 
   List<Pic> get _taggedPics {
     if (!hero) return pics;
@@ -460,52 +565,50 @@ class PicGrid extends StatelessWidget {
           final ratio = pic.width > 0 && pic.height > 0
               ? pic.width / pic.height
               : 3 / 4;
-          // 竖图不放大、不裁切：按原比例缩到卡片左侧，和参考图的单图观感一致。
-          final portrait = ratio < 1;
+          final width = available * (ratio < 1 ? 0.52 : 1.0);
+          final aspect = ratio.clamp(0.55, 2.2);
+          // 保留原来的宽度，超过高度上限时由 BoxFit.cover 居中裁切。
           return Align(
             alignment: AlignmentDirectional.centerStart,
             child: SizedBox(
-              width: available,
-              child: Row(
-                children: [
-                  Flexible(
-                    child: FractionallySizedBox(
-                      widthFactor: portrait ? 0.52 : 1.0,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: _SinglePic(
-                        pic: pic,
-                        hero: hero,
-                        aspectRatio: ratio.clamp(0.55, 2.2),
-                        width: available * (portrait ? 0.52 : 1.0),
-                        onTap: onOpen == null ? null : () => onOpen!(items, 0),
-                        onLongPress: onLongPress == null
-                            ? null
-                            : () => onLongPress!(items, 0),
-                      ),
-                    ),
-                  ),
-                ],
+              width: width,
+              child: _SinglePic(
+                pic: pic,
+                hero: hero,
+                radius: maxImageHeight == null ? AppCorner.md : 10,
+                aspectRatio: maxImageHeight == null
+                    ? aspect
+                    : math.max(aspect, width / maxImageHeight!),
+                width: width,
+                onTap: onOpen == null ? null : () => onOpen!(items, 0),
+                onLongPress: onLongPress == null
+                    ? null
+                    : () => onLongPress!(items, 0),
               ),
             ),
           );
         }
         // 卡片宽是确定的，按格宽下采样解码，九宫格不再整张原图进显存。
-        final cellWidth = (available - 4.0 * (columns - 1)) / columns;
+        final spacing = maxImageHeight == null ? 4.0 : 3.0;
+        final cellWidth = (available - spacing * (columns - 1)) / columns;
         final rows = <Widget>[];
         for (var row = 0; row * columns < items.length; row++) {
           final slice = items.skip(row * columns).take(columns).toList();
           rows.add(
             Padding(
-              padding: EdgeInsets.only(top: row == 0 ? 0 : 4),
+              padding: EdgeInsets.only(top: row == 0 ? 0 : spacing),
               child: SizedBox(
                 width: available,
                 child: Row(
                   children: [
                     for (var col = 0; col < columns; col++) ...[
-                      if (col > 0) const SizedBox(width: 4),
+                      if (col > 0) SizedBox(width: spacing),
                       Expanded(
                         child: col < slice.length
                             ? _PicTile(
+                                radius: maxImageHeight == null
+                                    ? AppCorner.md
+                                    : 8,
                                 pic: slice[col],
                                 hero: hero,
                                 width: cellWidth > 0 ? cellWidth : null,
@@ -540,11 +643,12 @@ class PicGrid extends StatelessWidget {
   }
 }
 
-/// 单图预览：按原图比例完整显示，竖图不裁切；列表内用 mw690 尺寸解码，看图页再拉原图。
+/// 单图预览使用 mw690 尺寸解码，看图页再拉原图。
 class _SinglePic extends StatelessWidget {
   const _SinglePic({
     required this.pic,
     required this.aspectRatio,
+    required this.radius,
     required this.width,
     this.hero = true,
     this.onTap,
@@ -553,6 +657,7 @@ class _SinglePic extends StatelessWidget {
 
   final Pic pic;
   final double aspectRatio;
+  final double radius;
   final double width;
   final bool hero;
   final VoidCallback? onTap;
@@ -586,7 +691,7 @@ class _SinglePic extends StatelessWidget {
       child: PressScale(
         scale: hoboMediaPressScale,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppCorner.md),
+          borderRadius: BorderRadius.circular(radius),
           child: AspectRatio(
             aspectRatio: aspectRatio,
             child: Stack(
@@ -633,6 +738,7 @@ class _LiveBadge extends StatelessWidget {
 
 class _PicTile extends StatelessWidget {
   const _PicTile({
+    required this.radius,
     required this.pic,
     this.hero = true,
     this.width,
@@ -640,6 +746,7 @@ class _PicTile extends StatelessWidget {
     this.onLongPress,
   });
 
+  final double radius;
   final Pic pic;
   final bool hero;
   final double? width;
@@ -672,7 +779,7 @@ class _PicTile extends StatelessWidget {
       child: PressScale(
         scale: hoboMediaPressScale,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppCorner.md),
+          borderRadius: BorderRadius.circular(radius),
           child: AspectRatio(
             aspectRatio: 1,
             child: Stack(
@@ -703,6 +810,8 @@ class StatusMediaView extends StatelessWidget {
   const StatusMediaView({
     super.key,
     required this.media,
+    this.mode = FeedMediaMode.normal,
+    this.maxImageHeight,
     this.heroScope,
     this.onImage,
     this.onLongPressImage,
@@ -710,6 +819,8 @@ class StatusMediaView extends StatelessWidget {
   });
 
   final List<StatusMedia> media;
+  final FeedMediaMode mode;
+  final double? maxImageHeight;
 
   /// Hero 作用域前缀；为空时本块不参与展开动画（避免同屏重图撞 tag）。
   final String? heroScope;
@@ -726,6 +837,36 @@ class StatusMediaView extends StatelessWidget {
       for (final item in media)
         if (item.video != null) item.video!,
     ];
+    if (mode != FeedMediaMode.normal) {
+      // 混排也只显示一条图片入口，传给看图页的是完整图片序列。
+      final pics = [
+        for (final item in media)
+          if (item.pic != null) item.pic!,
+      ];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (pics.isNotEmpty)
+            _MediaLink(
+              label: '[查看 ${pics.length} 张图片]',
+              onTap: () => onImage?.call(pics, 0),
+              onLongPress: onLongPressImage == null
+                  ? null
+                  : () => onLongPressImage!(pics, 0),
+            ),
+          if (videos.isNotEmpty && mode == FeedMediaMode.textOnly)
+            _MediaLink(
+              label: '[播放 ${videos.length} 个视频]',
+              onTap: () => onVideo?.call(videos, 0),
+            )
+          else if (videos.isNotEmpty)
+            StatusMediaView(
+              media: media.where((item) => item.isVideo).toList(),
+              onVideo: onVideo,
+            ),
+        ],
+      );
+    }
     final hero = heroScope != null && heroScope!.isNotEmpty;
 
     // 相邻同类合成一段：九宫格不能把视频插在中间，视频墙也不该被单张图劈开。
@@ -762,6 +903,7 @@ class StatusMediaView extends StatelessWidget {
       } else {
         blocks.add(
           PicGrid(
+            maxImageHeight: maxImageHeight,
             pics: [for (final item in current.items) item.pic!],
             // 只有一段图时沿用卡片作用域（和以前的多图微博完全一致）；
             // 混排时每段各加一个后缀，Hero tag 不会互相覆盖。
@@ -784,6 +926,37 @@ class StatusMediaView extends StatelessWidget {
       ],
     );
   }
+}
+
+class _MediaLink extends StatelessWidget {
+  const _MediaLink({
+    required this.label,
+    required this.onTap,
+    this.onLongPress,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(
+          label,
+          style: AppTextStyle.footnote
+              .of(context)
+              .copyWith(color: context.colorScheme.primary),
+        ),
+      ),
+    ),
+  );
 }
 
 class _MediaRun {
@@ -1038,26 +1211,40 @@ class _PlayBadge extends StatelessWidget {
 }
 
 class _BigPicBlock extends StatelessWidget {
-  const _BigPicBlock({required this.bigPic, required this.onTap});
+  const _BigPicBlock({
+    required this.bigPic,
+    required this.onImage,
+    required this.mode,
+    this.maxHeight,
+  });
 
   final BigPicInfo bigPic;
-  final VoidCallback onTap;
+  final void Function(List<Pic>, int)? onImage;
+  final FeedMediaMode mode;
+  final double? maxHeight;
 
   @override
   Widget build(BuildContext context) {
+    void open() =>
+        onImage?.call([Pic(thumb: bigPic.url, large: bigPic.url)], 0);
+    if (mode != FeedMediaMode.normal) {
+      return _MediaLink(label: '[查看 1 张图片]', onTap: open);
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width - 64;
         return GestureDetector(
-          onTap: onTap,
+          onTap: open,
           child: PressScale(
             scale: hoboMediaPressScale,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AppCorner.md),
               child: AspectRatio(
-                aspectRatio: 16 / 9,
+                aspectRatio: maxHeight == null
+                    ? 16 / 9
+                    : math.max(16 / 9, width / maxHeight!),
                 child: RemoteImage(
                   url: sizedImageUrl(bigPic.url, 690),
                   width: width,
@@ -1103,6 +1290,9 @@ class RetweetBlock extends StatelessWidget {
   const RetweetBlock({
     super.key,
     required this.status,
+    this.density,
+    this.mode = FeedMediaMode.normal,
+    this.detail = false,
     this.heroScope,
     this.onOpen,
     this.onUser,
@@ -1114,6 +1304,9 @@ class RetweetBlock extends StatelessWidget {
   });
 
   final Status status;
+  final FeedDensity? density;
+  final FeedMediaMode mode;
+  final bool detail;
   final String? heroScope;
 
   /// 点整块转发内容都进原微博，不只昵称可点。
@@ -1131,13 +1324,25 @@ class RetweetBlock extends StatelessWidget {
       onTap: onOpen,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: ShapeDecoration(
-          color: context.colorScheme.surfaceContainerHigh.withValues(
-            alpha: 0.6,
-          ),
-          shape: AppShape.all(AppCorner.md),
-        ),
+        padding: density == null
+            ? const EdgeInsets.all(10)
+            : const EdgeInsets.fromLTRB(8, 4, 2, 4),
+        decoration: density != null
+            ? BoxDecoration(
+                color: context.colorScheme.primary.withValues(alpha: 0.035),
+                border: Border(
+                  left: BorderSide(
+                    width: 2,
+                    color: context.colorScheme.primary.withValues(alpha: 0.45),
+                  ),
+                ),
+              )
+            : ShapeDecoration(
+                color: context.colorScheme.surfaceContainerHigh.withValues(
+                  alpha: 0.6,
+                ),
+                shape: AppShape.all(AppCorner.md),
+              ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1174,7 +1379,7 @@ class RetweetBlock extends StatelessWidget {
                 AppTextStyle.body,
                 FontCategory.retweet,
                 fontSize: 14,
-                height: 1.4,
+                height: density?.lineHeight ?? 1.4,
                 color: context.colorScheme.onSurfaceVariant,
               ),
               maxLines: 6,
@@ -1195,11 +1400,22 @@ class RetweetBlock extends StatelessWidget {
             if (status.media.isNotEmpty) ...[
               const SizedBox(height: 6),
               StatusMediaView(
+                mode: mode,
+                maxImageHeight: detail ? null : density?.maxImageHeight,
                 media: status.media,
                 heroScope: heroScope ?? (status.id.isNotEmpty ? 'rt:${status.id}' : null),
                 onImage: onImage,
                 onLongPressImage: onLongPressImage,
                 onVideo: onVideo,
+              ),
+            ],
+            if (status.bigPic != null) ...[
+              const SizedBox(height: 6),
+              _BigPicBlock(
+                bigPic: status.bigPic!,
+                mode: mode,
+                maxHeight: detail ? null : density?.maxImageHeight,
+                onImage: onImage,
               ),
             ],
           ],
@@ -1216,6 +1432,7 @@ class ActionRow extends StatelessWidget {
     required this.status,
     this.onLike,
     this.compact = true,
+    this.height = 40,
     this.onComment,
     this.onRepost,
     this.onFavorite,
@@ -1225,6 +1442,7 @@ class ActionRow extends StatelessWidget {
   final Status status;
   final VoidCallback? onLike;
   final bool compact;
+  final double height;
   final VoidCallback? onComment;
   final VoidCallback? onRepost;
   final VoidCallback? onFavorite;
@@ -1238,6 +1456,8 @@ class ActionRow extends StatelessWidget {
         Expanded(
           child: Center(
             child: _ActionButton(
+              height: height,
+              expand: true,
               glyph: HoboGlyphs.repost,
               label: compact ? '${status.reposts}' : '转发 ${status.reposts}',
               semanticLabel: '转发 ${status.reposts}',
@@ -1248,6 +1468,8 @@ class ActionRow extends StatelessWidget {
         Expanded(
           child: Center(
             child: _ActionButton(
+              height: height,
+              expand: true,
               glyph: HoboGlyphs.comment,
               label: compact ? '${status.comments}' : '评论 ${status.comments}',
               semanticLabel: '评论 ${status.comments}',
@@ -1258,6 +1480,8 @@ class ActionRow extends StatelessWidget {
         Expanded(
           child: Center(
             child: _ActionButton(
+              height: height,
+              expand: true,
               glyph: HoboGlyphs.like,
               label: compact ? '${status.attitudes}' : '赞 ${status.attitudes}',
               semanticLabel: status.liked
@@ -1274,6 +1498,7 @@ class ActionRow extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 8),
             child: _ActionButton(
+              height: height,
               glyph: HoboGlyphs.bookmark,
               label: status.favorited ? '已收藏' : '收藏',
               semanticLabel: status.favorited ? '取消收藏' : '收藏',
@@ -1312,6 +1537,8 @@ class ActionRow extends StatelessWidget {
 
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
+    required this.height,
+    this.expand = false,
     required this.glyph,
     required this.label,
     required this.semanticLabel,
@@ -1321,6 +1548,8 @@ class _ActionButton extends StatelessWidget {
     this.animateFill = false,
   });
 
+  final double height;
+  final bool expand;
   final Glyph glyph;
   final String label;
   final String semanticLabel;
@@ -1345,9 +1574,10 @@ class _ActionButton extends StatelessWidget {
         onTap: onPressed,
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
-          height: 40,
+          height: height,
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _ActionGlyph(
                 glyph: glyph,
@@ -1356,11 +1586,14 @@ class _ActionButton extends StatelessWidget {
                 color: tint,
               ),
               const SizedBox(width: 4),
-              Text(
-                label,
-                style: AppTextStyle.caption1.of(context).copyWith(
-                  fontSize: 12,
-                  color: tint,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(fontSize: 12, color: tint),
                 ),
               ),
             ],

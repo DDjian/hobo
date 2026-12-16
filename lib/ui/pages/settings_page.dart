@@ -143,6 +143,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
+          FeedReadingSection(settings: settings),
           HoboSection(
             title: '浏览',
             children: [
@@ -317,10 +318,13 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  HoboCapsule<CommentStyle>(
-                    value: settings.commentStyle,
+                  HoboCapsule<CommentStyle?>(
+                    value: settings.followFeedStyle
+                        ? null
+                        : settings.commentStyle,
                     onChanged: settings.applyCommentStyle,
                     segments: const [
+                      (null, '跟随布局'),
                       (CommentStyle.card, '卡片'),
                       (CommentStyle.merged, '融合'),
                     ],
@@ -810,6 +814,115 @@ class _SettingsPageState extends State<SettingsPage> {
     context.read<Settings>().applyLocalMode(true);
     await repo.enterLocalMode();
     if (mounted) showHoboToast(context, '已退出登录');
+  }
+}
+
+/// 信息流外观、内容过滤与首页排序。
+class FeedReadingSection extends StatelessWidget {
+  const FeedReadingSection({super.key, required this.settings});
+
+  final Settings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget choice<T>(
+      String title,
+      List<T> values,
+      T current,
+      String Function(T) label,
+      ValueChanged<T> apply, {
+      String Function(T)? description,
+    }) {
+      return HoboRow(
+        title: title,
+        subtitle: label(current),
+        showChevron: true,
+        onPressed: () async {
+          final value = await showHoboChoices<T>(
+            context,
+            title: title,
+            choices: [
+              for (final item in values)
+                HoboChoice(
+                  value: item,
+                  label: label(item),
+                  subtitle: description?.call(item),
+                  selected: item == current,
+                ),
+            ],
+          );
+          if (value != null && context.mounted) apply(value);
+        },
+      );
+    }
+
+    Widget toggle(
+      String title,
+      bool value,
+      ValueChanged<bool> apply, [
+      String? hint,
+    ]) => HoboRow(
+      title: title,
+      subtitle: hint,
+      trailing: Switch(value: value, onChanged: apply),
+    );
+
+    return HoboSection(
+      title: '信息流与阅读密度',
+      children: [
+        choice(
+          '信息流布局',
+          FeedLayout.values,
+          settings.feedLayout,
+          (v) => v.label,
+          settings.applyFeedLayout,
+        ),
+        choice(
+          '扁平列表密度',
+          FeedDensity.values,
+          settings.feedDensity,
+          (v) => v.label,
+          settings.applyFeedDensity,
+        ),
+        choice(
+          '媒体显示模式',
+          FeedMediaMode.values,
+          settings.feedMediaMode,
+          (v) => v.label,
+          settings.applyFeedMediaMode,
+          description: (mode) => switch (mode) {
+            FeedMediaMode.normal => '显示图片和视频封面',
+            FeedMediaMode.collapsed => '点图片数量直接看图，保留视频封面',
+            FeedMediaMode.textOnly => '只显示看图和播放入口，详情页仍显示媒体',
+          },
+        ),
+        toggle('隐藏认证标', settings.hideVerified, settings.applyHideVerified),
+        toggle(
+          '隐藏 VIP / SVIP 会员标',
+          settings.hideMembership,
+          settings.applyHideMembership,
+        ),
+        toggle('隐藏粉丝牌', settings.hideFanBadge, settings.applyHideFanBadge),
+        toggle(
+          '头部仅显示时间',
+          settings.timeOnly,
+          settings.applyTimeOnly,
+          '隐藏微博来源和 IP 属地',
+        ),
+        toggle(
+          '按发布时间倒序',
+          settings.newestFirst,
+          settings.applyNewestFirst,
+          '首页各频道中已加载的微博，最新发布的排在前面',
+        ),
+        toggle(
+          '紧凑导航栏',
+          settings.compactNavigation,
+          settings.applyCompactNavigation,
+          '压缩首页顶栏，手机底栏贴底。关闭后恢复悬浮底栏',
+        ),
+      ],
+    );
   }
 }
 

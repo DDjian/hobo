@@ -29,9 +29,6 @@ class FeedPage extends StatefulWidget {
 
 class _FeedPageState extends State<FeedPage>
     with WidgetsBindingObserver, TickerProviderStateMixin {
-  static const double _toolbarHeight = 56;
-  static const double _tabsHeight = 46;
-
   final Map<String, FeedController> _controllers = {};
   final Map<String, ScrollController> _scrolls = {};
   final Set<String> _restoredKeys = {};
@@ -419,6 +416,7 @@ class _FeedPageState extends State<FeedPage>
     if (!controller.started || controller.items.isEmpty) return;
     _restoredKeys.add(key);
 
+    final items = controller.displayItems(_settings?.newestFirst ?? false);
     final saved = _settings?.feedAnchor(_owner(), key);
     final snapshot = _snapshotAnchors[key];
     var index = -1;
@@ -426,7 +424,7 @@ class _FeedPageState extends State<FeedPage>
     String? markerId;
 
     if (saved != null) {
-      index = controller.items.indexWhere((status) => status.id == saved.id);
+      index = items.indexWhere((status) => status.id == saved.id);
       if (index >= 0) {
         markerId = saved.id;
         offset = saved.offset.toDouble();
@@ -434,7 +432,7 @@ class _FeedPageState extends State<FeedPage>
     }
 
     if (index < 0 && snapshot != null) {
-      index = controller.items.indexWhere((status) => status.id == snapshot.id);
+      index = items.indexWhere((status) => status.id == snapshot.id);
       if (index >= 0) {
         markerId = snapshot.id;
         offset = snapshot.offset.toDouble();
@@ -463,7 +461,8 @@ class _FeedPageState extends State<FeedPage>
       if (!mounted) return;
       _restoring = true;
       try {
-        await restoreScrollTo(scroll, index, offset);
+        final leading = key == FeedTabItem.nearby.key ? 1 : 0;
+        await restoreScrollTo(scroll, index + leading, offset);
       } finally {
         _restoring = false;
       }
@@ -497,9 +496,10 @@ class _FeedPageState extends State<FeedPage>
     if (controller == null || controller.items.isEmpty) return;
     final anchor = firstVisibleAnchor(scroll);
     if (anchor == null) return;
-    final index = anchor.index;
+    // 附近频道在第一条微博之前还有一行城市选择器。
+    final index = anchor.index - (key == FeedTabItem.nearby.key ? 1 : 0);
     if (index < 0 || index >= controller.items.length) return;
-    final items = controller.items;
+    final items = controller.displayItems(settings.newestFirst);
     var from = 0;
     var to = items.length;
     if (to - from > _snapshotMaxItems) {
@@ -508,24 +508,26 @@ class _FeedPageState extends State<FeedPage>
       to = from + _snapshotMaxItems;
     }
     final slice = items.sublist(from, to);
-    final anchorIndex = (index - from).clamp(0, slice.length - 1);
-    final anchorId = slice[anchorIndex].id.isNotEmpty
-        ? slice[anchorIndex].id
-        : items[index].id;
+    final anchorId = items[index].id;
     final offset = anchor.offset.round();
-    settings.applyFeedAnchor(_owner(), key, items[index].id, index, offset);
+    settings.applyFeedAnchor(_owner(), key, anchorId, index, offset);
     final signature =
         '${_owner()}:$from:$to:${items.length}:${slice.first.id}:${slice.last.id}:'
         '${controller.cursor}:${controller.page}:${controller.atEnd}';
     if (_snapshotSignatures[key] == signature) return;
     _snapshotSignatures[key] = signature;
+    // 锚点按屏幕顺序找，快照按接口顺序存，关闭排序后仍可还原。
+    final visible = slice.toSet();
+    final snapshotItems = settings.newestFirst
+        ? controller.items.where(visible.contains).toList()
+        : slice;
     store.saveFeedSnapshot(
       _owner(),
       key,
       FeedSnapshot(
-        items: slice,
+        items: snapshotItems,
         anchorId: anchorId,
-        index: anchorIndex,
+        index: snapshotItems.indexOf(items[index]),
         offset: offset,
         cursor: controller.cursor,
         page: controller.page,
@@ -621,122 +623,131 @@ class _FeedPageState extends State<FeedPage>
       _maybeRestore(controller, tab.key);
     }
 
+    final (compact, flat, newestFirst) = context.select(
+      (Settings s) => (s.compactNavigation, s.flatFeed, s.newestFirst),
+    );
+    final toolbarHeight = compact ? 42.0 : 56.0;
+    final tabsHeight = compact ? 34.0 : 46.0;
+    final iconSize = compact ? 20.0 : 22.0;
     final topPadding = MediaQuery.paddingOf(context).top;
     // 顶栏与栏目胶囊合成一整块：隐藏时一起滑走，不留遮罩盖在信息流上。
-    final headerHeight = topPadding + _toolbarHeight + _tabsHeight;
-    final headerBar = HoboBlurBar(
-      child: Padding(
-        padding: EdgeInsets.only(top: topPadding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: _toolbarHeight,
-              child: Row(
-                children: [
-                  const SizedBox(width: 16),
-                  PressScale(
-                    scale: 0.88,
-                    child: IconButton.filled(
-                      onPressed: _compose,
-                      tooltip: '发微博',
-                      icon: const GlyphIcon(
-                        HoboGlyphs.add,
-                        size: 22,
-                        fill: 1,
-                      ),
-                    ),
+    final headerHeight = topPadding + toolbarHeight + tabsHeight;
+    final scheme = context.colorScheme;
+    final background = flat && scheme.brightness == Brightness.light
+        ? Color.alphaBlend(
+            scheme.primary.withValues(alpha: 0.04),
+            const Color(0xFFFFFFFF),
+          )
+        : SurfaceLevel.page.colorOf(scheme);
+    final headerContent = Padding(
+      padding: EdgeInsets.only(top: topPadding),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: toolbarHeight,
+            child: Row(
+              children: [
+                SizedBox(width: compact ? 8 : 16),
+                PressScale(
+                  scale: 0.88,
+                  child: IconButton.filled(
+                    style: compact
+                        ? const ButtonStyle(
+                            minimumSize: Size.square(34),
+                            fixedSize: Size.square(34),
+                            padding: EdgeInsets.zero,
+                          )
+                        : null,
+                    onPressed: _compose,
+                    tooltip: '发微博',
+                    icon: GlyphIcon(HoboGlyphs.add, size: iconSize, fill: 1),
                   ),
-                  const Spacer(),
-                  PressScale(
-                    scale: 0.88,
-                    child: IconButton(
-                      onPressed: () => openSuperTopicHub(context),
-                      tooltip: '超话',
-                      icon: const GlyphIcon(
-                        HoboGlyphs.superTopic,
-                        size: 22,
-                      ),
-                    ),
+                ),
+                const Spacer(),
+                PressScale(
+                  scale: 0.88,
+                  child: IconButton(
+                    onPressed: () => openSuperTopicHub(context),
+                    tooltip: '超话',
+                    icon: GlyphIcon(HoboGlyphs.superTopic, size: iconSize),
                   ),
-                  PressScale(
-                    scale: 0.88,
-                    child: IconButton(
-                      onPressed: () => openHistory(context),
-                      tooltip: '浏览历史',
-                      icon: const GlyphIcon(
-                        HoboGlyphs.clock,
-                        size: 22,
-                      ),
-                    ),
+                ),
+                PressScale(
+                  scale: 0.88,
+                  child: IconButton(
+                    onPressed: () => openHistory(context),
+                    tooltip: '浏览历史',
+                    icon: GlyphIcon(HoboGlyphs.clock, size: iconSize),
                   ),
-                  PressScale(
-                    scale: 0.88,
-                    child: IconButton(
-                      onPressed: () => openFavorites(context),
-                      tooltip: '收藏',
-                      icon: const GlyphIcon(
-                        HoboGlyphs.star,
-                        size: 22,
-                      ),
-                    ),
+                ),
+                PressScale(
+                  scale: 0.88,
+                  child: IconButton(
+                    onPressed: () => openFavorites(context),
+                    tooltip: '收藏',
+                    icon: GlyphIcon(HoboGlyphs.star, size: iconSize),
                   ),
-                  PressScale(
-                    scale: 0.88,
-                    child: IconButton(
-                      onPressed: () => openSearch(context),
-                      tooltip: '搜索',
-                      icon: const GlyphIcon(Glyphs.search, size: 22),
-                    ),
+                ),
+                PressScale(
+                  scale: 0.88,
+                  child: IconButton(
+                    onPressed: () => openSearch(context),
+                    tooltip: '搜索',
+                    icon: GlyphIcon(Glyphs.search, size: iconSize),
                   ),
-                  PressScale(
-                    scale: 0.88,
-                    child: IconButton(
-                      onPressed: () => openSettings(context),
-                      tooltip: '设置',
-                      icon: const GlyphIcon(
-                        HoboGlyphs.wrench,
-                        size: 22,
-                      ),
-                    ),
+                ),
+                PressScale(
+                  scale: 0.88,
+                  child: IconButton(
+                    onPressed: () => openSettings(context),
+                    tooltip: '设置',
+                    icon: GlyphIcon(HoboGlyphs.wrench, size: iconSize),
                   ),
-                  const SizedBox(width: 6),
-                ],
-              ),
+                ),
+                const SizedBox(width: 6),
+              ],
             ),
-            SizedBox(
-              height: _tabsHeight,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                child: Center(
-                  child: HoboCapsule<String>(
-                    segments: [
-                      for (final tab in tabs) (tab.key, tab.label),
-                    ],
-                    value: selected.key,
-                    onChanged: (key) => _select(
-                      tabs.firstWhere(
-                        (tab) => tab.key == key,
-                        orElse: () => selected,
-                      ),
+          ),
+          SizedBox(
+            height: tabsHeight,
+            child: Padding(
+              padding: compact
+                  ? const EdgeInsets.symmetric(horizontal: 6)
+                  : const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              child: Center(
+                child: HoboCapsule<String>(
+                  segments: [for (final tab in tabs) (tab.key, tab.label)],
+                  value: selected.key,
+                  onChanged: (key) => _select(
+                    tabs.firstWhere(
+                      (tab) => tab.key == key,
+                      orElse: () => selected,
                     ),
-                    onReselected: (_) {
-                      context.read<ChromeController>().setHidden(false);
-                      unawaited(_handleHomeTop());
-                    },
-                    pageController: _pager,
-                    height: 38,
-                    scrollable: true,
                   ),
+                  onReselected: (_) {
+                    context.read<ChromeController>().setHidden(false);
+                    unawaited(_handleHomeTop());
+                  },
+                  pageController: _pager,
+                  expand: compact,
+                  height: compact ? 32 : 38,
+                  minSegmentWidth: compact ? 52 : 64,
+                  segmentHorizontalPadding: compact ? 18 : 28,
+                  padding: EdgeInsets.all(compact ? 2 : 4),
+                  scrollable: true,
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+    final headerBar = compact
+        ? ColoredBox(color: background, child: headerContent)
+        : HoboBlurBar(child: headerContent);
     return Surface(
-      color: SurfaceLevel.page.colorOf(context.colorScheme),
+      color: background,
       child: Stack(
         children: [
           Positioned.fill(
@@ -753,6 +764,8 @@ class _FeedPageState extends State<FeedPage>
                       ? _tabPage(
                           tab,
                           headerHeight: headerHeight,
+                          flat: flat,
+                          newestFirst: newestFirst,
                           guest: guest,
                           nearbyLabel: nearbyLabel,
                         )
@@ -779,6 +792,8 @@ class _FeedPageState extends State<FeedPage>
   Widget _tabPage(
     FeedTabSelection tab, {
     required double headerHeight,
+    required bool flat,
+    required bool newestFirst,
     required bool guest,
     required String nearbyLabel,
   }) {
@@ -842,13 +857,14 @@ class _FeedPageState extends State<FeedPage>
     return StatusList(
       key: ValueKey('feed-${tab.key}'),
       controller: _controllerFor(tab),
+      newestFirst: newestFirst,
       scrollController: _scrollFor(tab.key),
       onScroll: _handleScroll,
       leading: leading,
       dockInset: true,
       padding: EdgeInsets.fromLTRB(
         16,
-        headerHeight + 8,
+        headerHeight + (flat ? 0 : 8),
         16,
         pageBottomInset(context),
       ),

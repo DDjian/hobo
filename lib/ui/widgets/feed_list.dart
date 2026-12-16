@@ -25,6 +25,28 @@ class FeedController extends ChangeNotifier {
   final int pageSize;
 
   final List<Status> items = [];
+  List<Status>? _byTime;
+
+  /// 排序只改变显示顺序。时间相同或无法解析时保持接口顺序，未知时间排最后。
+  List<Status> displayItems(bool newestFirst) {
+    if (!newestFirst) return items;
+    return _byTime ??= _sortByTime();
+  }
+
+  List<Status> _sortByTime() {
+    final times = [for (final item in items) weiboTimeMillis(item.createdAt)];
+    final order = List.generate(items.length, (i) => i);
+    order.sort((a, b) {
+      final left = times[a];
+      final right = times[b];
+      if (left == right) return a.compareTo(b);
+      if (left == null) return 1;
+      if (right == null) return -1;
+      return right.compareTo(left);
+    });
+    return [for (final index in order) items[index]];
+  }
+
   String? _cursor;
   int _page = 0;
   bool _started = false;
@@ -48,6 +70,7 @@ class FeedController extends ChangeNotifier {
   }
 
   void _notify() {
+    _byTime = null;
     if (!_disposed) notifyListeners();
   }
 
@@ -254,6 +277,7 @@ class StatusList extends StatefulWidget {
     this.onRefresh,
     this.refreshInset,
     this.lastReadBeforeId,
+    this.newestFirst = false,
   });
 
   final FeedController controller;
@@ -296,6 +320,9 @@ class StatusList extends StatefulWidget {
   /// 刷新到最新后由列表页清空。
   final String? lastReadBeforeId;
 
+  /// 仅首页订阅时间排序，搜索与消息等页面保留各自的相关性顺序。
+  final bool newestFirst;
+
   @override
   State<StatusList> createState() => _StatusListState();
 }
@@ -304,6 +331,7 @@ class _StatusListState extends State<StatusList> {
   ScrollController? _ownedScroll;
   double _lastPixels = 0;
   bool _loadMoreQueued = false;
+  late bool _flat;
 
   ScrollController get _scroll => widget.scrollController ?? (_ownedScroll ??= ScrollController());
 
@@ -389,7 +417,8 @@ class _StatusListState extends State<StatusList> {
     }
     // 平板双栏：右栏正在显示哪一条。手机上没有 [DetailPaneScope]，恒为 null。
     final selection = DetailPaneScope.maybeOf(context)?.selection;
-    final padding =
+    _flat = context.select<Settings, bool>((s) => s.flatFeed);
+    final requested =
         widget.padding ??
         EdgeInsets.fromLTRB(
           16,
@@ -397,6 +426,7 @@ class _StatusListState extends State<StatusList> {
           16,
           (widget.dockInset ? pageBottomInset(context) : 24),
         );
+    final padding = _flat ? requested.copyWith(left: 0, right: 0) : requested;
     return HoboRefresh(
       onRefresh: widget.onRefresh ?? controller.refresh,
       refreshing: controller.refreshing && controller.items.isNotEmpty,
@@ -476,12 +506,12 @@ class _StatusListState extends State<StatusList> {
         atEnd: controller.atEnd,
       );
     }
-    final status = controller.items[itemIndex];
+    final status = controller.displayItems(widget.newestFirst)[itemIndex];
     final showLastRead =
         widget.lastReadBeforeId != null &&
         widget.lastReadBeforeId == status.id;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.only(bottom: _flat ? 0 : 10),
       // 按 id 复用 State：刷新后按位置复用会把按压态、图片、动画串到别的微博上。
       key: ValueKey(status.id.isEmpty ? 'i$itemIndex' : status.id),
       child: Column(

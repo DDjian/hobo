@@ -78,6 +78,32 @@ enum ImageBrowseQuality {
   }
 }
 
+enum FeedLayout {
+  flat('扁平列表'),
+  card('原版卡片');
+
+  const FeedLayout(this.label);
+  final String label;
+}
+
+enum FeedDensity {
+  compact('紧凑'),
+  standard('标准'),
+  comfortable('宽松');
+
+  const FeedDensity(this.label);
+  final String label;
+}
+
+enum FeedMediaMode {
+  normal('正常显示'),
+  collapsed('图片折叠'),
+  textOnly('纯文本');
+
+  const FeedMediaMode(this.label);
+  final String label;
+}
+
 /// 评论区排版，与 TiebaFrosted 的「评论区样式」同一个思路。
 ///
 /// [card] 每条评论一张圆角卡片，楼中楼预览、点赞与回复都收在卡片里；
@@ -325,8 +351,18 @@ class Settings extends ChangeNotifier {
   bool _monetCards = false;
   bool _confirmLike = false;
 
-  /// 评论区排版：卡片或融合（与 TiebaFrosted 的评论区样式同一套排法）。
-  CommentStyle _commentStyle = CommentStyle.card;
+  late FeedLayout _feedLayout;
+  late FeedDensity _feedDensity;
+  late FeedMediaMode _feedMediaMode;
+  late bool _hideVerified;
+  late bool _hideMembership;
+  late bool _hideFanBadge;
+  late bool _timeOnly;
+  late bool _newestFirst;
+  late bool _compactNavigation;
+
+  /// 未指定时跟随信息流布局，旧版保存过的选择始终优先。
+  CommentStyle? _commentStyle;
 
   /// 评论区松紧：等比缩放楼间距与楼内留白，1.0 就是默认那套。
   double _commentSpacing = 1;
@@ -410,8 +446,31 @@ class Settings extends ChangeNotifier {
     );
     _monetCards = _prefs.getBool('monet_cards') ?? false;
     _confirmLike = _prefs.getBool('confirm_like') ?? false;
-    _commentStyle = CommentStyle.fromKey(_prefs.getString('comment_style'));
-    _commentSpacing = normalizeCommentSpacing(_prefs.getDouble('comment_spacing'));
+    _feedLayout = FeedLayout.values.firstWhere(
+      (value) => value.name == _prefs.getString('feed_layout'),
+      orElse: () => FeedLayout.flat,
+    );
+    _feedDensity = FeedDensity.values.firstWhere(
+      (value) => value.name == _prefs.getString('feed_density'),
+      orElse: () => FeedDensity.compact,
+    );
+    _feedMediaMode = FeedMediaMode.values.firstWhere(
+      (value) => value.name == _prefs.getString('feed_media_mode'),
+      orElse: () => FeedMediaMode.normal,
+    );
+    _hideVerified = _prefs.getBool('hide_verified') ?? false;
+    _hideMembership = _prefs.getBool('hide_membership') ?? false;
+    _hideFanBadge = _prefs.getBool('hide_fan_badge') ?? false;
+    _timeOnly = _prefs.getBool('feed_time_only') ?? false;
+    _newestFirst = _prefs.getBool('feed_newest_first') ?? false;
+    _compactNavigation = _prefs.getBool('compact_navigation') ?? true;
+    final commentStyle = _prefs.getString('comment_style');
+    if (commentStyle != null) {
+      _commentStyle = CommentStyle.fromKey(commentStyle);
+    }
+    _commentSpacing = normalizeCommentSpacing(
+      _prefs.getDouble('comment_spacing'),
+    );
     _tabletLayout = TabletLayout.fromIndex(_prefs.getInt('tablet_layout'));
     _favoriteSync = _prefs.getBool('favorite_sync') ?? true;
     _confirmExit = _prefs.getBool('confirm_exit') ?? true;
@@ -474,7 +533,19 @@ class Settings extends ChangeNotifier {
   /// 卡片背景是否也跟随壁纸取色（Monet 色调）。
   bool get monetCards => _monetCards;
   bool get confirmLike => _confirmLike;
-  CommentStyle get commentStyle => _commentStyle;
+  FeedLayout get feedLayout => _feedLayout;
+  FeedDensity get feedDensity => _feedDensity;
+  FeedMediaMode get feedMediaMode => _feedMediaMode;
+  bool get hideVerified => _hideVerified;
+  bool get hideMembership => _hideMembership;
+  bool get hideFanBadge => _hideFanBadge;
+  bool get timeOnly => _timeOnly;
+  bool get newestFirst => _newestFirst;
+  bool get compactNavigation => _compactNavigation;
+  bool get flatFeed => feedLayout == FeedLayout.flat;
+  bool get followFeedStyle => _commentStyle == null;
+  CommentStyle get commentStyle =>
+      _commentStyle ?? (flatFeed ? CommentStyle.merged : CommentStyle.card);
 
   /// 评论区松紧倍数（0.7–1.6），1.0 是默认间距。
   double get commentSpacing => _commentSpacing;
@@ -685,10 +756,77 @@ class Settings extends ChangeNotifier {
     notifyListeners();
   }
 
-  void applyCommentStyle(CommentStyle value) {
+  void applyFeedLayout(FeedLayout value) {
+    if (_feedLayout == value) return;
+    _feedLayout = value;
+    _prefs.setString('feed_layout', value.name);
+    notifyListeners();
+  }
+
+  void applyFeedDensity(FeedDensity value) {
+    if (_feedDensity == value) return;
+    _feedDensity = value;
+    _prefs.setString('feed_density', value.name);
+    notifyListeners();
+  }
+
+  void applyFeedMediaMode(FeedMediaMode value) {
+    if (_feedMediaMode == value) return;
+    _feedMediaMode = value;
+    _prefs.setString('feed_media_mode', value.name);
+    notifyListeners();
+  }
+
+  void applyHideVerified(bool value) {
+    if (_hideVerified == value) return;
+    _hideVerified = value;
+    _prefs.setBool('hide_verified', value);
+    notifyListeners();
+  }
+
+  void applyHideMembership(bool value) {
+    if (_hideMembership == value) return;
+    _hideMembership = value;
+    _prefs.setBool('hide_membership', value);
+    notifyListeners();
+  }
+
+  void applyHideFanBadge(bool value) {
+    if (_hideFanBadge == value) return;
+    _hideFanBadge = value;
+    _prefs.setBool('hide_fan_badge', value);
+    notifyListeners();
+  }
+
+  void applyTimeOnly(bool value) {
+    if (_timeOnly == value) return;
+    _timeOnly = value;
+    _prefs.setBool('feed_time_only', value);
+    notifyListeners();
+  }
+
+  void applyNewestFirst(bool value) {
+    if (_newestFirst == value) return;
+    _newestFirst = value;
+    _prefs.setBool('feed_newest_first', value);
+    notifyListeners();
+  }
+
+  void applyCompactNavigation(bool value) {
+    if (_compactNavigation == value) return;
+    _compactNavigation = value;
+    _prefs.setBool('compact_navigation', value);
+    notifyListeners();
+  }
+
+  void applyCommentStyle(CommentStyle? value) {
     if (_commentStyle == value) return;
     _commentStyle = value;
-    _prefs.setString('comment_style', value.key);
+    if (value == null) {
+      _prefs.remove('comment_style');
+    } else {
+      _prefs.setString('comment_style', value.key);
+    }
     notifyListeners();
   }
 

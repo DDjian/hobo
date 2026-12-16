@@ -236,6 +236,17 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
           ),
         );
     final dockAvatar = profileTabAvatar && hasSession ? ownAvatar : '';
+    final compact = context.select<Settings, bool>((s) => s.compactNavigation);
+    final destinations = [
+      const NavigationDockDestination(glyph: HoboGlyphs.home, label: '微博'),
+      const NavigationDockDestination(glyph: HoboGlyphs.explore, label: '发现'),
+      const NavigationDockDestination(glyph: HoboGlyphs.messages, label: '消息'),
+      NavigationDockDestination(
+        glyph: HoboGlyphs.person,
+        label: '我',
+        icon: dockAvatar.isEmpty ? null : Avatar(url: dockAvatar, size: 28),
+      ),
+    ];
     final pages = <Widget>[
       FeedPage(key: ValueKey('feed-$uid')),
       const SearchPage(showBack: false),
@@ -264,29 +275,19 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
       child: Surface(
         color: SurfaceLevel.page.colorOf(context.colorScheme),
         child: AdaptiveShellScaffold(
-          body: buildShellContent(
-            twoPane: twoPane,
-            pane: _detailPane,
-            master: tabs,
+          body: BottomInsetScope(
+            inset: context.usesNavigationRail
+                ? 0
+                : compact
+                ? compactDockHeight + MediaQuery.paddingOf(context).bottom
+                : NavigationDock.insetOf(context),
+            child: buildShellContent(
+              twoPane: twoPane,
+              pane: _detailPane,
+              master: tabs,
+            ),
           ),
-          destinations: [
-            const NavigationDockDestination(glyph: HoboGlyphs.home, label: '微博'),
-            const NavigationDockDestination(
-              glyph: HoboGlyphs.explore,
-              label: '发现',
-            ),
-            const NavigationDockDestination(
-              glyph: HoboGlyphs.messages,
-              label: '消息',
-            ),
-            NavigationDockDestination(
-              glyph: HoboGlyphs.person,
-              label: '我',
-              icon: dockAvatar.isEmpty
-                  ? null
-                  : Avatar(url: dockAvatar, size: 28),
-            ),
-          ],
+          destinations: destinations,
           selectedIndex: _index,
           onSelected: _onDockSelected,
           // 单击当前「微博」平滑回顶、双击回顶刷新、长按切账号：底栏与侧栏共用同一套探针。
@@ -301,18 +302,140 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
           // 滚动隐藏只对底栏有意义：侧栏收起来等于把导航收没了。
           dockWrapper: (context, dock) => Selector<ChromeController, bool>(
             selector: (_, chrome) => chrome.hidden,
-            child: dock,
+            child: compact
+                ? CompactDock(
+                    destinations: destinations,
+                    selectedIndex: _index,
+                    onSelected: _onDockSelected,
+                    onReselected: _onNavReselected,
+                    onDoubleTap: _onNavDoubleTap,
+                    onLongPress: _onNavLongPress,
+                  )
+                : dock,
             builder: (_, hidden, child) => AnimatedSlide(
               offset: hidden ? const Offset(0, 1) : Offset.zero,
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              child: AnimatedLiquidGlassFade(
-                opacity: hidden ? 0 : 1,
-                duration: const Duration(milliseconds: 160),
-                child: child,
-              ),
+              child: compact
+                  ? child
+                  : AnimatedLiquidGlassFade(
+                      opacity: hidden ? 0 : 1,
+                      duration: const Duration(milliseconds: 160),
+                      child: child,
+                    ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 平铺导航以整格为触摸区，底部系统手势区只铺底色。
+class CompactDock extends StatefulWidget {
+  const CompactDock({
+    super.key,
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.onReselected,
+    required this.onDoubleTap,
+    required this.onLongPress,
+  });
+
+  final List<NavigationDockDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final ValueChanged<int> onReselected;
+  final ValueChanged<int> onDoubleTap;
+  final ValueChanged<int> onLongPress;
+
+  @override
+  State<CompactDock> createState() => _CompactDockState();
+}
+
+class _CompactDockState extends State<CompactDock> {
+  int? _lastIndex;
+  final _elapsed = Stopwatch();
+
+  // 与原底栏一样，第一次点击立即回顶，第二次再刷新。
+  void _tap(int index) {
+    if (_lastIndex == index &&
+        _elapsed.elapsed <= AdaptiveShellScaffold.doubleTapWindow) {
+      _lastIndex = null;
+      widget.onDoubleTap(index);
+      return;
+    }
+    _lastIndex = index;
+    _elapsed
+      ..reset()
+      ..start();
+    if (index == widget.selectedIndex) {
+      widget.onReselected(index);
+    } else {
+      widget.onSelected(index);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: compactDockHeight,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, item) in widget.destinations.indexed)
+                Expanded(child: _destination(context, item, index)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _destination(
+    BuildContext context,
+    NavigationDockDestination item,
+    int index,
+  ) {
+    final selected = index == widget.selectedIndex;
+    final scheme = context.colorScheme;
+    final color = selected ? scheme.primary : scheme.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _tap(index),
+        onLongPress: () => widget.onLongPress(index),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            item.icon == null
+                ? GlyphIcon(
+                    item.glyph,
+                    size: 22,
+                    color: color,
+                    fill: selected ? 1 : 0,
+                  )
+                : SizedBox.square(dimension: 22, child: item.icon),
+            const SizedBox(height: 2),
+            Text(
+              item.label,
+              maxLines: 1,
+              style: AppTextStyle.caption2
+                  .of(context, emphasized: selected)
+                  .copyWith(color: color, fontSize: 11, height: 1.15),
+            ),
+          ],
         ),
       ),
     );

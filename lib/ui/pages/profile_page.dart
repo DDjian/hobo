@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../data/follow_tags.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
+import '../../data/settings.dart';
 import '../chrome.dart';
 import '../routes.dart';
 import '../theme.dart' show formatCount;
@@ -712,9 +713,9 @@ class _ProfilePageState extends State<ProfilePage>
     };
   }
 
-  Widget _statusCard(FeedController controller, Status status) {
+  Widget _statusCard(FeedController controller, Status status, bool flat) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.only(bottom: flat ? 0 : 10),
       key: ValueKey(status.id.isEmpty ? status.mid : status.id),
       child: StatusCard(
         status: status,
@@ -747,6 +748,7 @@ class _ProfilePageState extends State<ProfilePage>
         (feed.items.isEmpty && (feed.loading || !feed.started))) {
       return [_loadingSliver()];
     }
+    final flat = context.select<Settings, bool>((s) => s.flatFeed);
     final items = _filter.apply(feed.items);
     if (items.isEmpty && feed.items.isNotEmpty) {
       _ensureFilteredContent(feed);
@@ -773,10 +775,11 @@ class _ProfilePageState extends State<ProfilePage>
         )
       else
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+          padding: EdgeInsets.symmetric(horizontal: flat ? 0 : 16),
           sliver: SliverList.builder(
             itemCount: items.length,
-            itemBuilder: (context, index) => _statusCard(feed, items[index]),
+            itemBuilder: (context, index) =>
+                _statusCard(feed, items[index], flat),
           ),
         ),
       _footerSliver(feed.loadingMore, feed.atEnd && !feed.loading),
@@ -792,6 +795,7 @@ class _ProfilePageState extends State<ProfilePage>
         (feed.items.isEmpty && (feed.loading || !feed.started))) {
       return [_loadingSliver()];
     }
+    final flat = context.select<Settings, bool>((s) => s.flatFeed);
     return [
       if (feed.items.isEmpty)
         _emptySliver(
@@ -803,11 +807,13 @@ class _ProfilePageState extends State<ProfilePage>
         )
       else
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          padding: flat
+              ? EdgeInsets.zero
+              : const EdgeInsets.fromLTRB(16, 10, 16, 0),
           sliver: SliverList.builder(
             itemCount: feed.items.length,
             itemBuilder: (context, index) =>
-                _statusCard(feed, feed.items[index]),
+                _statusCard(feed, feed.items[index], flat),
           ),
         ),
       _footerSliver(feed.loadingMore, feed.atEnd && !feed.loading),
