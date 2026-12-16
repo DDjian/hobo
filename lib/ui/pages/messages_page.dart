@@ -18,9 +18,11 @@ import '../widgets/pager.dart';
 import '../widgets/refresh.dart';
 import '../widgets/remote_image.dart';
 
-/// 消息：@我 / 评论 / 赞 / 私信，顶栏胶囊切页，左右滑动也能翻。
+/// 消息页用顶栏切栏目。紧凑导航时，内容区横滑留给首页、消息和发现。
 class MessagesPage extends StatefulWidget {
-  const MessagesPage({super.key});
+  const MessagesPage({super.key, this.onMenu});
+
+  final VoidCallback? onMenu;
 
   @override
   State<MessagesPage> createState() => _MessagesPageState();
@@ -77,7 +79,7 @@ class _MessagesPageState extends State<MessagesPage>
   }
 
   Widget _pageFor(int index) => switch (index) {
-    0 => _AtMeTab(reload: _bus),
+    0 => _AtMeTab(reload: _bus, swipe: widget.onMenu == null),
     1 => _CommentsTab(reload: _bus),
     2 => _LikesTab(reload: _bus),
     _ => _DmTab(reload: _bus),
@@ -90,6 +92,13 @@ class _MessagesPageState extends State<MessagesPage>
       bar: HoboAppBar(
         // 四格胶囊要落在整条顶栏的正中：默认布局的「中间」被右侧刷新键挤掉一块，
         // 直接塞进去会整体偏左。
+        leading: widget.onMenu == null
+            ? null
+            : IconButton(
+                tooltip: '功能菜单',
+                onPressed: widget.onMenu,
+                icon: const GlyphIcon(HoboGlyphs.readingMenu, size: 22),
+              ),
         centerTitle: true,
         title: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _capsuleWidth),
@@ -118,6 +127,7 @@ class _MessagesPageState extends State<MessagesPage>
             )
           : HoboPager(
               controller: _pager,
+              enabled: widget.onMenu == null,
               index: _tab,
               onIndexChanged: _select,
               onNeedsPage: _mount,
@@ -134,7 +144,9 @@ class _MessagesPageState extends State<MessagesPage>
 
 /// @我：上面两格小胶囊分「微博 / 评论」，微博那页每条本身就是一条微博。
 class _AtMeTab extends StatefulWidget {
-  const _AtMeTab({required this.reload});
+  const _AtMeTab({required this.reload, required this.swipe});
+
+  final bool swipe;
 
   final Listenable reload;
 
@@ -221,6 +233,7 @@ class _AtMeTabState extends State<_AtMeTab> with TickerProviderStateMixin {
         Expanded(
           child: HoboPager(
             controller: _pager,
+            enabled: widget.swipe,
             index: _sub,
             onIndexChanged: _selectSub,
             onNeedsPage: _mount,

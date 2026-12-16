@@ -165,7 +165,7 @@ class _HotSearchPageState extends State<HotSearchPage> {
               child: Column(
                 children: [
                   for (var i = 0; i < _items.length; i++)
-                    _HotRow(
+                    HotRankRow(
                       item: _items[i],
                       showDivider: i != _items.length - 1,
                       onPressed: () => _pick(_items[i]),
@@ -178,9 +178,9 @@ class _HotSearchPageState extends State<HotSearchPage> {
           Center(
             child: Text(
               '共 ${_items.length} 条 · ${_board.label} · 下拉刷新',
-              style: AppTextStyle.caption2.of(context).copyWith(
-                color: context.colorScheme.onSurfaceVariant,
-              ),
+              style: AppTextStyle.caption2
+                  .of(context)
+                  .copyWith(color: context.colorScheme.onSurfaceVariant),
             ),
           ),
           const SizedBox(height: 8),
@@ -190,14 +190,45 @@ class _HotSearchPageState extends State<HotSearchPage> {
   }
 }
 
+/// 紧凑榜单与两列热词共用的角标。
+class HotLabel extends StatelessWidget {
+  const HotLabel(this.label, {super.key});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 54),
+    padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(3),
+      color: switch (label) {
+        '新' => const Color(0xFFF47D25),
+        '热' || '沸' || '爆' => const Color(0xFFE54945),
+        _ => const Color(0xFF777C81),
+      },
+    ),
+    child: Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppTextStyle.caption2
+          .of(context)
+          .copyWith(fontSize: 10, color: const Color(0xFFFFFFFF)),
+    ),
+  );
+}
+
 /// 榜单的一行：名次 + 标题 + 角标（热 / 新 / 沸 / 爆）。
-class _HotRow extends StatelessWidget {
-  const _HotRow({
+class HotRankRow extends StatelessWidget {
+  const HotRankRow({
+    super.key,
+    this.compact = false,
     required this.item,
     required this.showDivider,
     required this.onPressed,
   });
 
+  final bool compact;
   final HotItem item;
   final bool showDivider;
   final VoidCallback onPressed;
@@ -227,7 +258,9 @@ class _HotRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
           onPressed: onPressed,
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: compact
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
             children: [
               SizedBox(
                 width: 26,
@@ -236,13 +269,24 @@ class _HotRow extends StatelessWidget {
                   child: Text(
                     '${item.rank}',
                     textAlign: TextAlign.center,
-                    style: AppTextStyle.body.of(context).copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: top
-                          ? scheme.error
-                          : scheme.onSurfaceVariant.withValues(alpha: 0.8),
-                    ),
+                    style: AppTextStyle.body
+                        .of(context)
+                        .copyWith(
+                          fontSize: 15,
+                          fontWeight: top || !compact
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          fontStyle: compact
+                              ? FontStyle.italic
+                              : FontStyle.normal,
+                          color: compact
+                              ? (top
+                                    ? const Color(0xFFF15341)
+                                    : const Color(0xFFED8B22))
+                              : top
+                              ? scheme.error
+                              : scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                        ),
                   ),
                 ),
               ),
@@ -252,15 +296,24 @@ class _HotRow extends StatelessWidget {
                   item.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.body.of(context).copyWith(
-                    fontSize: 15,
-                    height: 1.3,
-                    fontWeight: top ? FontWeight.w600 : FontWeight.w500,
-                    color: scheme.onSurface,
-                  ),
+                  style: AppTextStyle.body
+                      .of(context)
+                      .copyWith(
+                        fontSize: 15,
+                        height: 1.3,
+                        fontWeight: compact
+                            ? FontWeight.w400
+                            : top
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: scheme.onSurface,
+                      ),
                 ),
               ),
-              if (badge != null) ...[
+              if (compact && badge != null) ...[
+                const SizedBox(width: 8),
+                HotLabel(item.label),
+              ] else if (badge != null) ...[
                 const SizedBox(width: 8),
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
@@ -275,11 +328,13 @@ class _HotRow extends StatelessWidget {
                     ),
                     child: Text(
                       item.label,
-                      style: AppTextStyle.caption2.of(context).copyWith(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: badge,
-                      ),
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: badge,
+                          ),
                     ),
                   ),
                 ),

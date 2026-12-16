@@ -18,8 +18,10 @@ import '../widgets/common.dart';
 import '../widgets/feed_list.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/pager.dart';
+import '../widgets/reading_style.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/user_list.dart';
+import 'hot_search_page.dart';
 
 enum _SearchMode { feed, users, topics }
 
@@ -59,7 +61,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
   List<User> _followedCandidates = const [];
   List<HotItem> _hot = const [];
   HotBoard _hotBoard = HotBoard.realtime;
-  bool _loadingHot = true;
+  bool _loadingHot = false;
   String? _hotError;
 
   FeedController? _feed;
@@ -74,6 +76,13 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(context.read<Repo>().warmFollowedUsers());
+      final settings = context.read<Settings>();
+      if (widget.showBack &&
+          settings.compactNavigation &&
+          !context.usesNavigationRail &&
+          settings.hotBoards.isNotEmpty) {
+        _hotBoard = settings.hotBoards.first;
+      }
       if (widget.initialQuery.isNotEmpty) {
         _submit(widget.initialQuery);
       } else {
@@ -142,6 +151,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
   }
 
   Future<void> _loadHot() async {
+    if (context.read<Settings>().hotBoards.isEmpty) return;
     setState(() {
       _loadingHot = true;
       _hotError = null;
@@ -262,10 +272,15 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     // 不要题头：搜索框直接占顶栏这一行，内容紧贴着它往下排。
+    final compact = widget.showBack &&
+        !context.usesNavigationRail &&
+        context.select<Settings, bool>((s) => s.compactNavigation);
     return PrismScaffold(
+      backgroundColor: compact && _query.isEmpty ? context.paper : null,
       bar: HoboAppBar(
         leading: widget.showBack ? const HoboBackButton() : null,
         title: SearchField(
+          autofocus: compact && widget.initialQuery.isEmpty,
           controller: _input,
           focusNode: _focus,
           hintText: '搜索微博、用户、话题',
@@ -516,6 +531,68 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     );
   }
 
+  Widget _keywordPreview() {
+    final scheme = context.colorScheme;
+    final style = AppTextStyle.body
+        .of(context)
+        .copyWith(fontSize: 14, color: scheme.onSurface);
+    Widget keyword(HotItem item) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _submit(item.title),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(
+          children: [
+            Flexible(
+              child: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+            ),
+            if (item.label.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              HotLabel(item.label),
+            ],
+          ],
+        ),
+      ),
+    );
+    final items = _hot.take(10).toList();
+    return Column(
+      children: [
+        Row(
+          children: [
+            Text(
+              '热门搜索',
+              style: style.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const Spacer(),
+            HoboBarAction(label: '完整热搜榜', onPressed: _openHotBoard),
+          ],
+        ),
+        if (_loadingHot)
+          const HoboLoading(label: '正在拉热搜…')
+        else if (_hotError != null || items.isEmpty)
+          TextButton(onPressed: _loadHot, child: const Text('重新加载热搜'))
+        else
+          for (var i = 0; i < items.length; i += 2)
+            Row(
+              children: [
+                Expanded(child: keyword(items[i])),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: i + 1 < items.length
+                      ? keyword(items[i + 1])
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+      ],
+    );
+  }
+
   Widget _buildDiscover() {
     final settings = context.watch<Settings>();
     final history = settings.searchHistory;
@@ -560,7 +637,12 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     final boards = HotBoard.values
         .where((board) => settings.hotBoards.contains(board))
         .toList();
-    if (boards.isNotEmpty) {
+    if (boards.isNotEmpty &&
+        widget.showBack &&
+        !context.usesNavigationRail &&
+        settings.compactNavigation) {
+      children.add(_keywordPreview());
+    } else if (boards.isNotEmpty) {
       children.add(
         Row(
           children: [

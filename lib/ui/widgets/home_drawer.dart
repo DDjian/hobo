@@ -17,7 +17,7 @@ import 'glyphs.dart';
 import 'reading_style.dart';
 import 'remote_image.dart';
 
-/// 抽屉关闭时只争取向右的横拖，左滑仍交给频道，竖滑仍交给信息流。
+/// 抽屉关闭时只争取向右的横拖，左滑交给主页面，竖滑仍交给信息流。
 class _DrawerDrag extends HorizontalDragGestureRecognizer {
   bool closingAllowed = false;
 
@@ -78,7 +78,8 @@ class HomeDrawerState extends State<HomeDrawer>
   @override
   Widget build(BuildContext context) {
     final width = math.min(360.0, MediaQuery.sizeOf(context).width * .75);
-    final edge = MediaQuery.systemGestureInsetsOf(context).left + 44;
+    // RawGestureDetector 不会自动读取 Android 的触摸阈值，必须和列表使用同一套设置。
+    final gestures = MediaQuery.gestureSettingsOf(context);
     return AnimatedBuilder(
       animation: _progress,
       child: _Menu(
@@ -91,7 +92,7 @@ class HomeDrawerState extends State<HomeDrawer>
       builder: (context, menu) => Align(
         alignment: Alignment.centerLeft,
         child: SizedBox(
-          width: visible || widget.onHome ? double.infinity : edge,
+          width: visible || widget.onHome ? double.infinity : 0,
           height: double.infinity,
           child: RawGestureDetector(
             behavior: HitTestBehavior.translucent,
@@ -101,6 +102,7 @@ class HomeDrawerState extends State<HomeDrawer>
                 _DrawerDrag.new,
                 (drag) {
                   drag
+                    ..gestureSettings = gestures
                     ..closingAllowed = visible
                     ..onlyAcceptDragOnThreshold = true
                     ..dragStartBehavior = DragStartBehavior.down
@@ -210,7 +212,16 @@ class _Menu extends StatelessWidget {
       actions: [
         ('账号管理', () => openAccounts(navigationContext)),
         ('附近微博', () => openNearby(navigationContext)),
-        ('热搜榜', () => openHotBoard(navigationContext)),
+        if (settings.hotBoards.isNotEmpty)
+          (
+            '热搜榜',
+            () async {
+              final picked = await openHotBoard(navigationContext);
+              if (navigationContext.mounted && picked != null) {
+                openSearch(navigationContext, query: picked);
+              }
+            },
+          ),
         ('字体与字号', () => openFontSettings(navigationContext)),
         ('关于 Hobo', () => openAbout(navigationContext)),
       ],

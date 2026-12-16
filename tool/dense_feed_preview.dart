@@ -236,10 +236,50 @@ class _PreviewRepo extends Repo {
   }) async => FeedPage(posts, null);
 
   @override
+  Future<FeedPage> nearby(
+    String lat,
+    String lon, {
+    String? maxId,
+    bool force = false,
+  }) async => FeedPage(posts.reversed.toList(), null);
+
+  @override
+  Future<List<User>> warmFollowedUsers({bool force = false}) async => const [];
+
+  @override
+  Future<List<String>> suggest(String keyword) async => const [];
+
+  @override
   Future<List<HotItem>> hot({
     HotBoard board = HotBoard.realtime,
     bool force = false,
-  }) async => const [];
+  }) async {
+    const titles = [
+      '今晚能看到流星雨吗',
+      '江边步道周六开放',
+      '山野徒步路线',
+      '露天电影回来了',
+      '周末去看海',
+      '城市观鸟指南',
+      '日落时分的云海',
+      '春天的第一场音乐会',
+      '夜骑安全提醒',
+      '旧书市集',
+      '沿江轮渡新航线',
+      '在小城开一家书店',
+      '云端之上的风景',
+      '晚风里的夏天',
+      '今晚的月亮',
+    ];
+    return [
+      for (var i = 0; i < titles.length; i++)
+        HotItem(
+          title: titles[(i + board.index) % titles.length],
+          rank: i + 1,
+          label: const {0: '热', 2: '新', 5: '沸', 9: '新'}[i] ?? '',
+        ),
+    ];
+  }
 
   @override
   Future<bool> like(String id, {required bool liked}) async => true;

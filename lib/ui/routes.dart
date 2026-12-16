@@ -9,12 +9,14 @@ import '../data/follow_tags.dart';
 import '../data/links.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
+import '../data/settings.dart';
 import '../data/store.dart';
 import '../data/super_topic_id.dart';
 import 'nav.dart';
 import 'pages/chat_page.dart' as chat;
 import 'pages/compose_page.dart';
 import 'pages/detail_page.dart';
+import 'pages/discovery_page.dart';
 import 'pages/dock_glass_settings_page.dart';
 import 'pages/edit_history_page.dart';
 import 'pages/font_settings_page.dart';
@@ -145,6 +147,9 @@ Future<String?> openHotBoard(
   BuildContext context, {
   HotBoard board = HotBoard.realtime,
 }) {
+  if (context.read<Settings>().compactNavigation && !context.usesNavigationRail) {
+    return pushPage<String>(context, DiscoveryPage.ranking(board: board));
+  }
   return pushPage<String>(context, HotSearchPage(initialBoard: board));
 }
 

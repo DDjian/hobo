@@ -18,7 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../tool/dense_feed_preview.dart';
 
 void main() {
-  testWidgets('渲染 390 × 844 dp 首页对照图', (tester) async {
+  testWidgets('渲染首页、发现、搜索和完整热搜榜对照图', (tester) async {
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize = const Size(780, 1688);
     SharedPreferences.setMockInitialValues({});
@@ -55,8 +55,28 @@ void main() {
       'original',
       'album',
       'album-detail',
+      'discover',
+      'keywords',
+      'ranking',
     ]) {
-      if (name == 'drawer-pull') {
+      if (name == 'discover') {
+        // 发现和榜单与手机录屏同宽高比，预留系统状态栏和手势区。
+        tester.view.physicalSize = const Size(780, 1736);
+        tester.view.padding = const FakeViewPadding(top: 84, bottom: 44);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('发现'));
+      } else if (name == 'keywords') {
+        app.settings
+          ..pushSearchHistory('露天电影')
+          ..pushSearchHistory('城市徒步')
+          ..pushSearchHistory('日落');
+        await tester.tap(find.text('搜索微博、用户、话题'));
+      } else if (name == 'ranking') {
+        await tester.tap(find.text('完整热搜榜'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('社会'));
+      } else if (name == 'drawer-pull') {
         drag = await tester.startGesture(const Offset(160, 360));
         await drag.moveBy(const Offset(177, 0));
       } else if (name == 'drawer') {
@@ -120,22 +140,28 @@ void main() {
           ..applyCompactNavigation(name != 'card');
       }
       await tester.pumpAndSettle();
-      expect(find.byType(StatusCard), findsWidgets);
-      // 文件读取和图片解码运行在真实时钟上，逐帧等待所有图像就绪。
-      for (var pass = 0; pass < 50; pass++) {
-        final images = tester.widgetList<RawImage>(find.byType(RawImage));
-        if (images.isNotEmpty &&
-            images.every((image) => image.image != null) &&
-            PaintingBinding.instance.imageCache.pendingImageCount == 0) {
-          break;
+      if (name == 'keywords') {
+        expect(find.text('热门搜索'), findsOneWidget);
+      } else if (name == 'ranking') {
+        expect(find.text('微博热搜'), findsOneWidget);
+      } else {
+        expect(find.byType(StatusCard), findsWidgets);
+        // 文件读取和图片解码运行在真实时钟上，逐帧等待所有图像就绪。
+        for (var pass = 0; pass < 50; pass++) {
+          final images = tester.widgetList<RawImage>(find.byType(RawImage));
+          if (images.isNotEmpty &&
+              images.every((image) => image.image != null) &&
+              PaintingBinding.instance.imageCache.pendingImageCount == 0) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump();
         }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(find.byType(RawImage), findsWidgets);
       }
-      await tester.pumpAndSettle();
-      expect(find.byType(RawImage), findsWidgets);
       await tester.runAsync(() async {
         final boundary =
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;

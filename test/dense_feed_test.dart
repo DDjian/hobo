@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,8 @@ import 'package:hobo/data/font_scale.dart';
 import 'package:hobo/data/models.dart';
 import 'package:hobo/data/settings.dart';
 import 'package:hobo/ui/localizations.dart';
+import 'package:hobo/ui/pages/discovery_page.dart';
+import 'package:hobo/ui/pages/hot_search_page.dart';
 import 'package:hobo/ui/pages/messages_page.dart';
 import 'package:hobo/ui/pages/profile_page.dart';
 import 'package:hobo/ui/pages/search_page.dart';
@@ -323,6 +326,65 @@ void main() {
     expect(Settings(prefs).compactNavigation, isFalse);
   });
 
+  testWidgets('Android 小步右拖从正文、图片和滚动后的转发块拉出菜单', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(369, 822);
+    tester.view.padding = const FakeViewPadding(top: 42, bottom: 22);
+    tester.view.gestureSettings = const ui.GestureSettings(
+      physicalTouchSlop: 8,
+    );
+    final dir = Directory.systemTemp.createTempSync('hobo-drawer-android-');
+    final app = (await tester.runAsync(() => previewApp(dir, signedIn: true)))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('home-drawer'));
+    Future<void> pullFrom(Finder target) async {
+      final start = Offset(118, tester.getCenter(target).dy);
+      expect(start.dy, inExclusiveRange(90, 750));
+      final finger = await tester.startGesture(start);
+      // 小步经过 Android 的触摸阈值。单帧跳过 18dp 会掩盖频道先接手的问题。
+      for (var i = 0; i < 40; i++) {
+        await finger.moveBy(const Offset(4, .25));
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      expect(menu, findsOneWidget);
+      expect(tester.getRect(menu).right, closeTo(160, 1));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(menu).left, closeTo(0, .1));
+      expect(app.settings.feedTab.item, FeedTabItem.recommend);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+    }
+
+    await pullFrom(find.byType(WeiboText).first);
+    await pullFrom(find.byType(PicGrid).first);
+    await tester.dragFrom(const Offset(185, 600), const Offset(0, -178));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byType(CompactDock)).dy,
+      greaterThanOrEqualTo(822),
+    );
+    final quote = find.byType(RetweetBlock).first;
+    final before = tester.getTopLeft(quote);
+    await pullFrom(quote);
+    await tester.dragFrom(const Offset(300, 360), const Offset(-230, 0));
+    await tester.pumpAndSettle();
+    expect(find.byType(MessagesPage), findsOneWidget);
+    await tester.dragFrom(const Offset(40, 360), const Offset(230, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(quote), before);
+    await pullFrom(quote);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('三栏顺序与切换、侧滑抽屉、头像和返回键', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(369, 822);
@@ -349,10 +411,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Future<void> checkMenu() async {
+      await tap(find.byTooltip('功能菜单'));
+      expect(find.text('主题风格').hitTestable(), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+    }
+
     await tap(labels.at(1));
+    await checkMenu();
     expect(find.byType(MessagesPage), findsOneWidget);
     await tap(labels.at(2));
-    expect(find.byType(SearchPage), findsOneWidget);
+    await checkMenu();
+    expect(find.byType(DiscoveryPage), findsOneWidget);
     app.settings.applyCompactNavigation(false);
     await tester.pumpAndSettle();
     expect(find.byType(SearchPage), findsOneWidget);
@@ -416,9 +488,27 @@ void main() {
     await tap(find.text('推荐').first);
     await tap(find.text('关注').last);
     expect(app.settings.feedTab.item, FeedTabItem.follow);
-    await tester.dragFrom(const Offset(300, 360), const Offset(-230, 0));
-    await tester.pumpAndSettle();
-    expect(app.settings.feedTab.item, FeedTabItem.recommend);
+    Future<void> swipe(int direction) async {
+      await tester.dragFrom(
+        Offset(direction < 0 ? 300 : 40, 360),
+        Offset(230.0 * direction, 0),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await swipe(-1);
+    expect(find.byType(MessagesPage), findsOneWidget);
+    await swipe(-1);
+    expect(find.byType(DiscoveryPage), findsOneWidget);
+    await swipe(-1);
+    expect(find.text('上海（默认）'), findsOneWidget);
+    await swipe(1);
+    expect(find.byType(DiscoveryPage), findsOneWidget);
+    await swipe(1);
+    expect(find.byType(MessagesPage), findsOneWidget);
+    await swipe(1);
+    expect(app.settings.feedTab.item, FeedTabItem.follow);
+    expect(tester.widget<CompactDock>(dock).selectedIndex, 0);
     expect(menu, findsNothing);
     await tap(find.byTooltip('功能菜单'));
     await tap(find.text('其他功能'));
@@ -435,6 +525,65 @@ void main() {
     await tester.dragFrom(const Offset(200, 340), const Offset(-180, 0));
     await tester.pumpAndSettle();
     expect(menu, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('发现页搜索预览、分类横滑、热词搜索与返回，遵循榜单偏好', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 680);
+    final dir = Directory.systemTemp.createTempSync('hobo-discovery-');
+    final app = (await tester.runAsync(() => previewApp(dir, signedIn: true)))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    app.settings.pushSearchHistory('徒步');
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('发现'));
+    await tap(find.text('搜索微博、用户、话题'));
+    expect(find.text('徒步'), findsOneWidget);
+    final first = tester.getTopLeft(find.text('今晚能看到流星雨吗'));
+    final second = tester.getTopLeft(find.text('江边步道周六开放'));
+    expect(first.dy, second.dy);
+    expect(first.dx, lessThan(second.dx));
+    expect(find.text('沿江轮渡新航线'), findsNothing);
+    await tap(find.text('完整热搜榜'));
+    expect(find.text('微博热搜'), findsOneWidget);
+    final row = find.byType(HotRankRow).first;
+    expect(tester.widget<HotRankRow>(row).item.title, '今晚能看到流星雨吗');
+    await tester.dragFrom(const Offset(280, 340), const Offset(-210, 0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<HotRankRow>(row).item.title, '江边步道周六开放');
+    await tap(row);
+    expect(app.settings.searchHistory.first, '江边步道周六开放');
+    expect(find.text('综合'), findsOneWidget);
+    expect(find.byType(StatusCard), findsWidgets);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DiscoveryPage), findsOneWidget);
+    app.settings.applyHotBoards({HotBoard.social});
+    await tester.pumpAndSettle();
+    expect(find.text('文娱'), findsNothing);
+    await tap(find.byTooltip('热搜榜'));
+    expect(tester.widget<HotRankRow>(row).item.title, '山野徒步路线');
+    await tap(row);
+    expect(app.settings.searchHistory.first, '山野徒步路线');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    app.settings.applyHotBoards({});
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('热搜榜'), findsNothing);
+    await tap(find.text('搜索微博、用户、话题'));
+    expect(find.text('热门搜索'), findsNothing);
+    expect(find.text('搜索历史'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

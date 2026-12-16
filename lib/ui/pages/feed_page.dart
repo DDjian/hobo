@@ -903,6 +903,7 @@ class _FeedPageState extends State<FeedPage>
           Positioned.fill(
             child: HoboPager(
               controller: _pager,
+              enabled: widget.onMenu == null,
               index: selectedIndex,
               onIndexChanged: (index) {
                 if (index >= 0 && index < tabs.length) _select(tabs[index]);

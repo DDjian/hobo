@@ -11,6 +11,7 @@ import '../data/repo.dart';
 import '../data/settings.dart';
 import '../data/update.dart';
 import 'chrome.dart';
+import 'pages/discovery_page.dart';
 import 'pages/feed_page.dart';
 import 'pages/messages_page.dart';
 import 'pages/profile_page.dart';
@@ -19,6 +20,7 @@ import 'routes.dart';
 import 'widgets/common.dart';
 import 'widgets/glyphs.dart';
 import 'widgets/home_drawer.dart';
+import 'widgets/pager.dart';
 import 'widgets/remote_image.dart';
 import 'widgets/update_dialog.dart';
 
@@ -30,10 +32,17 @@ class HoboShell extends StatefulWidget {
   State<HoboShell> createState() => _HoboShellState();
 }
 
-class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
-  // 页面顺序固定，切换导航样式时保持消息、发现各自的选中状态和滚动位置。
+class _HoboShellState extends State<HoboShell>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  // 内部索引沿用原版顺序，紧凑底栏按首页、消息、发现映射。
   int _index = 0;
   final _drawer = GlobalKey<HomeDrawerState>();
+  // 切换浮岛和紧凑导航时，页面会在 IndexedStack 和分页器之间移动。
+  final _homeKey = GlobalKey();
+  final _messagesKey = GlobalKey();
+  late final _tabs = HoboPagerController(vsync: this, count: 3);
+  bool _visitedDiscovery = false;
+  void _openDrawer() => _drawer.currentState?.open();
 
   /// 平板双栏右侧那半边的状态：跨栏切换不丢，返回键也先落到它身上。
   final DetailPaneController _detailPane = DetailPaneController();
@@ -113,12 +122,17 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
   void _onDockSelected(int index) {
     // 换页时顶栏底栏都回来，不然藏在底部就没法再切回去。
     context.read<ChromeController>().setHidden(false);
-    setState(() => _index = index);
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _index = index;
+      if (index == 1) _visitedDiscovery = true;
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _tabs.dispose();
     _detailPane.dispose();
     if (_notices?.onHeadsUp == _onHeadsUp) _notices?.onHeadsUp = null;
     super.dispose();
@@ -265,24 +279,45 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
     ];
     final destinations = [for (final i in order) items[i]];
     final pages = <Widget>[
-      FeedPage(
-        key: ValueKey('feed-$uid'),
-        onMenu: drawer ? () => _drawer.currentState?.open() : null,
+      KeyedSubtree(
+        key: _homeKey,
+        child: FeedPage(
+          key: ValueKey('feed-$uid'),
+          onMenu: drawer ? _openDrawer : null,
+        ),
       ),
-      const SearchPage(showBack: false),
-      const MessagesPage(),
+      if (!drawer)
+        const SearchPage(showBack: false)
+      else if (_visitedDiscovery || _index == 1)
+        DiscoveryPage(key: ValueKey('discover-$uid'), onMenu: _openDrawer)
+      else
+        const SizedBox.shrink(),
+      MessagesPage(key: _messagesKey, onMenu: drawer ? _openDrawer : null),
       if (!drawer)
         hasSession
             ? ProfilePage(key: ValueKey('me-$uid'), showBack: false)
             : const _GuestMePage(),
     ];
-    final tabs = IndexedStack(
-      index: _index,
-      children: [
-        for (final (i, page) in pages.indexed)
-          HeroMode(enabled: i == _index, child: page),
-      ],
-    );
+    final tabs = drawer
+        ? HoboPager(
+            controller: _tabs,
+            index: selected,
+            yieldAtStart: true,
+            onIndexChanged: select,
+            onNeedsPage: (i) {
+              if (i == 2 && !_visitedDiscovery) {
+                setState(() => _visitedDiscovery = true);
+              }
+            },
+            children: [for (final i in order) pages[i]],
+          )
+        : IndexedStack(
+            index: _index,
+            children: [
+              for (final (i, page) in pages.indexed)
+                HeroMode(enabled: i == _index, child: page),
+            ],
+          );
     // 10 寸以上的平板（短边 ≥ 600dp 且够宽）把详情放右栏：左列表点一条，
     // 右栏就地展开，来回比较不用退页面。手机形态这个分支不存在。
     final twoPane = context.canShowTwoPane;

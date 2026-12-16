@@ -157,6 +157,19 @@ class HoboPagerController extends ChangeNotifier {
   }
 }
 
+/// 第一页右滑交给外层导航（发现 → 消息，首页 → 抽屉）。
+class _BoundaryDrag extends HorizontalDragGestureRecognizer {
+  bool atStart = false;
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind kind,
+    double? slop,
+  ) =>
+      (!atStart || globalDistanceMoved < 0) &&
+      super.hasSufficientGlobalDistanceToAccept(kind, slop);
+}
+
 /// 跟手翻页容器：所有页都在树里（保留滚动位置与已加载数据），
 /// 只有当前页与相邻页参与绘制；横滑时按 [HoboPagerController.page] 实时错位。
 class HoboPager extends StatefulWidget {
@@ -168,6 +181,7 @@ class HoboPager extends StatefulWidget {
     this.onIndexChanged,
     this.onNeedsPage,
     this.enabled = true,
+    this.yieldAtStart = false,
     this.clipBehavior = Clip.hardEdge,
   });
 
@@ -186,6 +200,7 @@ class HoboPager extends StatefulWidget {
   /// 免得手指底下是一块空白。
   final ValueChanged<int>? onNeedsPage;
   final bool enabled;
+  final bool yieldAtStart;
   final Clip clipBehavior;
 
   @override
@@ -204,8 +219,7 @@ class _HoboPagerState extends State<HoboPager> {
   @override
   void initState() {
     super.initState();
-    final controller = widget.controller
-      ..setCount(widget.children.length);
+    final controller = widget.controller..setCount(widget.children.length);
     if (controller.page != widget.index) controller.jumpToPage(widget.index);
     _reported = widget.index;
     controller.addListener(_onTick);
@@ -269,6 +283,10 @@ class _HoboPagerState extends State<HoboPager> {
   void _onDragUpdate(DragUpdateDetails details) {
     if (_width <= 0) return;
     _dragDistance += details.delta.dx;
+    if (widget.yieldAtStart && widget.index == 0 && _dragDistance > 0) {
+      widget.controller.dragTo(_dragFrom, animate: !_disableAnimations);
+      return;
+    }
     widget.controller.dragTo(
       _dragFrom - _dragDistance / _width,
       velocity: -details.delta.dx * 60 / _width,
@@ -279,6 +297,12 @@ class _HoboPagerState extends State<HoboPager> {
   void _onDragEnd(DragEndDetails details) {
     if (_width <= 0) return;
     final velocity = -(details.primaryVelocity ?? 0) / _width;
+    if (widget.yieldAtStart &&
+        widget.index == 0 &&
+        (velocity < 0 || _dragDistance >= 0)) {
+      widget.controller.goToPage(widget.index, animate: !_disableAnimations);
+      return;
+    }
     final landed = widget.controller.endDrag(
       velocity,
       animate: !_disableAnimations,
@@ -287,7 +311,8 @@ class _HoboPagerState extends State<HoboPager> {
   }
 
   void _onDragCancel() {
-    widget.controller.endDrag(0, animate: !_disableAnimations);
+    if (!widget.controller.isDragging) return;
+    widget.controller.goToPage(widget.index, animate: !_disableAnimations);
   }
 
   @override
@@ -300,14 +325,39 @@ class _HoboPagerState extends State<HoboPager> {
           listenable: controller,
           builder: (context, _) => _buildPages(controller.page),
         );
-        if (!widget.enabled || widget.children.length <= 1) return content;
+        final enabled = widget.enabled && widget.children.length > 1;
+        if (widget.yieldAtStart) {
+          final settings = MediaQuery.maybeGestureSettingsOf(context);
+          if (!enabled) return content;
+          return RawGestureDetector(
+            behavior: HitTestBehavior.opaque,
+            gestures: {
+              _BoundaryDrag:
+                  GestureRecognizerFactoryWithHandlers<_BoundaryDrag>(
+                    _BoundaryDrag.new,
+                    (drag) {
+                      drag
+                        ..atStart = widget.index == 0
+                        ..gestureSettings = settings
+                        ..onlyAcceptDragOnThreshold = true
+                        ..dragStartBehavior = DragStartBehavior.down
+                        ..onStart = _onDragStart
+                        ..onUpdate = _onDragUpdate
+                        ..onEnd = _onDragEnd
+                        ..onCancel = _onDragCancel;
+                    },
+                  ),
+            },
+            child: content,
+          );
+        }
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           dragStartBehavior: DragStartBehavior.down,
-          onHorizontalDragStart: _onDragStart,
-          onHorizontalDragUpdate: _onDragUpdate,
-          onHorizontalDragEnd: _onDragEnd,
-          onHorizontalDragCancel: _onDragCancel,
+          onHorizontalDragStart: enabled ? _onDragStart : null,
+          onHorizontalDragUpdate: enabled ? _onDragUpdate : null,
+          onHorizontalDragEnd: enabled ? _onDragEnd : null,
+          onHorizontalDragCancel: enabled ? _onDragCancel : null,
           child: content,
         );
       },
