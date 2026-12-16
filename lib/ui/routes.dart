@@ -37,6 +37,7 @@ import 'pages/super_topic_page.dart';
 import 'pages/video_page.dart';
 import 'pages/vote_page.dart';
 import 'pages/web_page.dart';
+import 'widgets/comment_likes.dart';
 import 'widgets/common.dart';
 import 'widgets/copy_dialog.dart';
 import 'widgets/image_actions.dart';
@@ -293,6 +294,7 @@ void openReplies(
   required String statusId,
   required String mid,
   required Comment comment,
+  CommentLikes? likes,
   String authorId = '',
   ValueChanged<CommentPage>? onFirstPage,
 }) {
@@ -302,6 +304,7 @@ void openReplies(
       statusId: statusId,
       mid: mid,
       comment: comment,
+      likes: likes,
       authorId: authorId,
       onFirstPage: onFirstPage,
     ),

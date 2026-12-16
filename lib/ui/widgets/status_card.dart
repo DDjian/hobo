@@ -100,6 +100,11 @@ extension FeedMetrics on FeedDensity {
     FeedDensity.standard => 36,
     FeedDensity.comfortable => 40,
   };
+  double get commentSize => switch (this) {
+    FeedDensity.compact => 12.5,
+    FeedDensity.standard => 13.5,
+    FeedDensity.comfortable => 14.5,
+  };
   double get fontSize => switch (this) {
     FeedDensity.compact => 14.5,
     FeedDensity.standard => 15,

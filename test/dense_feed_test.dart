@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -551,13 +552,19 @@ void main() {
     Future<void> swipe(Offset from, double dx, int destination) async {
       await tester.dragFrom(from, Offset(dx, 0));
       await tester.pumpAndSettle();
-      expect(tester.widget<CompactDock>(find.byType(CompactDock)).selectedIndex, destination);
+      expect(
+        tester.widget<CompactDock>(find.byType(CompactDock)).selectedIndex,
+        destination,
+      );
     }
 
     await tap(find.text('消息'));
     final cards = find.byType(StatusCard);
     expect(tester.getTopLeft(cards.first).dy, 32 + 48 + 36 + 8);
-    expect(tester.getCenter(find.text('@我')).dy, tester.getCenter(find.text('私信')).dy);
+    expect(
+      tester.getCenter(find.text('@我')).dy,
+      tester.getCenter(find.text('私信')).dy,
+    );
     await tester.dragFrom(const Offset(155, 520), const Offset(0, -120));
     await tester.pumpAndSettle();
     final before = tester.getTopLeft(cards.first);
@@ -652,9 +659,15 @@ void main() {
     expect(find.text('微博热搜'), findsOneWidget);
     const longQuery = '周末如何选一条适合全家人出行的城市徒步路线';
     await tap(find.text(longQuery).hitTestable());
-    expect(tester.widget<Text>(find.text(longQuery)).overflow, TextOverflow.ellipsis);
+    expect(
+      tester.widget<Text>(find.text(longQuery)).overflow,
+      TextOverflow.ellipsis,
+    );
     await tap(find.text(longQuery));
-    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, longQuery);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      longQuery,
+    );
     await tap(find.byTooltip('清空搜索'));
     expect(find.text('热门搜索'), findsOneWidget);
     for (var i = 0; i < 2; i++) {
@@ -707,6 +720,155 @@ void main() {
     expect(tester.getTopLeft(cards.first).dy, 138);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('长按微博、正文及两层评论使用紧凑操作面板，复制和回复分别可达', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.padding = const FakeViewPadding(bottom: 20);
+    addTearDown(tester.view.reset);
+    final dir = Directory.systemTemp.createTempSync('seebo-menu-');
+    final app = (await tester.runAsync(() => previewApp(dir)))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    Future<void> press(Finder target) async {
+      await tester.longPress(target);
+      await tester.pumpAndSettle();
+      expect(find.byType(PanelDialog), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.getBottomRight(find.byType(PanelDialog)).dy, 780);
+    }
+
+    Future<void> tap(String label) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(PanelDialog),
+          matching: find.text(label),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final post = find.byType(WeiboText).at(1);
+    await press(post);
+    expect(find.text('复制链接'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('复制正文')).style?.fontSize, 14);
+    await tap('复制正文');
+    expect(find.byType(SelectionArea), findsOneWidget);
+    await tap('关闭');
+    await tester.tap(post);
+    await tester.pumpAndSettle();
+    await press(find.byType(WeiboText).first);
+    expect(find.text('复制全部'), findsOneWidget);
+    await tap('关闭');
+    await press(find.textContaining('谢谢分享！周末见', findRichText: true));
+    await tap('复制评论');
+    expect(
+      find.descendant(
+        of: find.byType(SelectionArea),
+        matching: find.text('谢谢分享！周末见。'),
+      ),
+      findsOneWidget,
+    );
+    await tap('关闭');
+    final reply = find.textContaining('周末见，记得带水', findRichText: true);
+    await tester.tap(reply);
+    await tester.pumpAndSettle();
+    await press(reply);
+    await tap('回复');
+    tester.view.padding = FakeViewPadding.zero;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomRight(find.byType(PanelDialog)).dy, 480);
+    expect(find.text('发送'), findsOneWidget);
+    await tap('取消');
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    app.settings.applyCompactNavigation(false);
+    await tester.pumpAndSettle();
+    await tester.longPress(reply);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('正文和楼中楼红心可点，状态同步，失败回退且不重复请求', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 920);
+    final dir = Directory.systemTemp.createTempSync('seebo-like-');
+    final calls = <(String, bool)>[];
+    final pending = Completer<bool>();
+    final app = (await tester.runAsync(
+      () => previewApp(
+        dir,
+        onCommentLike: (id, liked) async {
+          calls.add((id, liked));
+          if (calls.length == 5) return pending.future;
+          return true;
+        },
+      ),
+    ))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(WeiboText).at(1));
+    await tester.pumpAndSettle();
+    final top = find.byKey(const ValueKey('comment-like-c2-1'));
+    final child = find.byKey(const ValueKey('comment-like-reply-2'));
+    Finder count(Finder heart, String n) =>
+        find.descendant(of: heart, matching: find.text(n));
+    expect(tester.getSize(top), const Size(72, 48));
+    await tester.tapAt(tester.getTopRight(top) + const Offset(-3, 5));
+    await tester.pumpAndSettle();
+    expect(count(top, '13'), findsOneWidget);
+    await tester.tap(find.textContaining('周末见，记得带水', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(count(top, '13'), findsOneWidget);
+    await tester.tap(count(top, '13'));
+    await tester.pumpAndSettle();
+    expect(count(top, '12'), findsOneWidget);
+    await tester.tapAt(tester.getTopLeft(child) + const Offset(4, 6));
+    await tester.pumpAndSettle();
+    expect(count(child, '1'), findsOneWidget);
+    await tester.tap(child);
+    await tester.pumpAndSettle();
+    expect(count(child, '1'), findsNothing);
+    expect(calls, [
+      ('c2-1', false),
+      ('c2-1', true),
+      ('reply-2', false),
+      ('reply-2', true),
+    ]);
+    await tester.tap(child);
+    await tester.pump();
+    await tester.tap(child);
+    await tester.pump();
+    expect(count(child, '1'), findsOneWidget);
+    expect(calls, hasLength(5));
+    pending.complete(false);
+    await tester.pumpAndSettle();
+    expect(count(child, '1'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(count(top, '12'), findsOneWidget);
+    app.settings.applyConfirmLike(true);
+    await tester.tap(top);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(tester.getCenter(top), const Offset(0, -60));
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(5));
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('正文补查为空后显示不可见，手动重查成功后恢复预览', (tester) async {

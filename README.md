@@ -1,12 +1,19 @@
 # seebo
 
-[下载 seebo 1.0.1 安卓安装包](https://github.com/DDjian/hobo/releases/download/v1.0.1/seebo-1.0.1.apk) · [更新说明](https://github.com/DDjian/hobo/releases/tag/v1.0.1) · [查看本版源码](https://github.com/DDjian/hobo/tree/v1.0.1) · [上游 Hobo](https://github.com/ashshay/hobo)
+[下载 seebo 1.0.4 安卓安装包](https://github.com/DDjian/hobo/releases/download/v1.0.4/seebo-1.0.4.apk) · [更新说明](https://github.com/DDjian/hobo/releases/tag/v1.0.4) · [查看本版源码](https://github.com/DDjian/hobo/tree/v1.0.4) · [上游 Hobo](https://github.com/ashshay/hobo)
 
 seebo 是基于 Hobo 1.19.4 的第三方微博客户端，重新设计了信息流、微博正文、评论、导航和发现页。
 
 - 首页右滑拉出菜单，点头像进入个人主页。向左滑依次进入消息、发现和发现页的子频道。
 - 在「设置 → 信息流与阅读密度」中选择阅读模式、扁平列表或原版卡片。可以折叠图片、隐藏标识、按发布时间排序。
 - 点发现页的搜索框查看搜索历史和两列热词，点右上角的趋势图标查看分类热搜榜。
+
+## 1.0.4 更新
+
+- 点评论的红心、赞数或周围留白都能点赞。楼中楼原评论和每条回复可以独立点赞，返回正文时同步显示。仅有数量且补查后仍为空的回复会以灰色小字提示，可点按重试。
+- 长按首页微博或评论，从底部选择操作。长按详情正文可以选取文字或复制全部。
+- 手机设置、通知中心和子页统一使用紧凑顶栏。字体预览跟随当前阅读密度。关闭「紧凑导航栏」可切回原版浮岛和弹窗。
+- 消息页点按分类，左右滑动切换首页、消息和发现。
 
 ## 1.0.1 更新
 
@@ -16,7 +23,7 @@ seebo 是基于 Hobo 1.19.4 的第三方微博客户端，重新设计了信息�
 
 ## 安装
 
-在 Android 7.0 或更高版本的设备上[下载并打开 APK](https://github.com/DDjian/hobo/releases/download/v1.0.1/seebo-1.0.1.apk)。已装 seebo 1.0.0 的用户可以直接覆盖更新，无需卸载。也可前往[最新发布页](https://github.com/DDjian/hobo/releases/latest)查看版本和校验文件。
+在 Android 7.0 或更高版本的设备上[下载并打开 APK](https://github.com/DDjian/hobo/releases/download/v1.0.4/seebo-1.0.4.apk)。已装 seebo 1.0.0 至 1.0.3 正式签名版的用户可以直接覆盖更新，无需卸载。也可前往[最新发布页](https://github.com/DDjian/hobo/releases/latest)查看版本和校验文件。
 
 seebo 的包名为 `io.github.ddjian.seebo`，可与 Hobo 和 Hobo 紧凑版同时安装。登录状态和本地数据按应用分开保存。以后可直接安装同签名的 seebo 新版本。
 

@@ -12,6 +12,7 @@ import 'package:hobo/ui/localizations.dart';
 import 'package:hobo/ui/pages/notice_center_page.dart';
 import 'package:hobo/ui/theme.dart';
 import 'package:hobo/ui/widgets/notice_card.dart';
+import 'package:hobo/ui/widgets/reading_tabs.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -127,7 +128,34 @@ void main() {
     expect(find.text('全部已读'), findsNothing);
   });
 
+  testWidgets('手机通知沿用消息页文字分类，可切回浮岛和原版卡片', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 36, bottom: 24);
+    addTearDown(tester.view.reset);
+    await pumpPage(tester);
+    final tabs = find.byType(ReadingTabs);
+    expect(tester.getTopLeft(tabs).dy, 36 + 48);
+    expect(tester.getTopLeft(find.byType(NoticeCard).first).dx, 8);
+    expect(
+      tester.widget<NoticeCard>(find.byType(NoticeCard).first).compact,
+      isTrue,
+    );
+    await tester.tap(find.text('赞'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<NoticeCard>(find.byType(NoticeCard)).action, '赞了你的微博');
+    settings.applyCompactNavigation(false);
+    await tester.pumpAndSettle();
+    expect(tabs, findsNothing);
+    expect(tester.widget<NoticeCard>(find.byType(NoticeCard)).compact, isFalse);
+    expect(center.unreadCount, 2);
+    await tester.tap(find.text('全部'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NoticeCard), findsNWidgets(2));
+  });
+
   testWidgets('胶囊按类型筛选', (tester) async {
+    settings.applyCompactNavigation(false);
     await pumpPage(tester);
     expect(find.byType(NoticeCard), findsNWidgets(2));
 
@@ -142,10 +170,7 @@ void main() {
     await tester.tap(find.text('赞'));
     await tester.pumpAndSettle();
     expect(find.byType(NoticeCard), findsOneWidget);
-    expect(
-      tester.widget<NoticeCard>(find.byType(NoticeCard)).action,
-      '赞了你的微博',
-    );
+    expect(tester.widget<NoticeCard>(find.byType(NoticeCard)).action, '赞了你的微博');
   });
 
   testWidgets('一条都没有时给空态', (tester) async {

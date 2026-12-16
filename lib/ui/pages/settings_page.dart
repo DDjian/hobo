@@ -15,9 +15,10 @@ import '../../data/store.dart';
 import '../routes.dart';
 import '../seebo_release.dart';
 import '../widgets/app_icon.dart';
-import '../widgets/capsule.dart';
 import '../widgets/comment_tile.dart';
 import '../widgets/common.dart';
+import '../widgets/panel_selector.dart';
+import '../widgets/reading_style.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/update_dialog.dart';
@@ -38,16 +39,13 @@ class _SettingsPageState extends State<SettingsPage> {
     final settings = context.watch<Settings>();
     final repo = context.watch<Repo>();
     final session = repo.session;
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '设置',
       leading: const HoboBackButton(),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          0,
-          pageTopInset(context),
-          0,
-          pageBottomInset(context),
-        ),
+        padding: context.panelPadding(side: 0),
         children: [
           _AccountCard(
             session: session,
@@ -105,12 +103,14 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               HoboRow(
                 title: '底栏液态玻璃样式',
-                subtitle: dockGlassSummary(
-                  blurEffects: settings.blurEffects,
-                  style: settings.dockGlassStyle,
-                  frost: settings.dockFrostAmount,
-                  refraction: settings.dockRefractionAmount,
-                ),
+                subtitle: compact
+                    ? '关闭「紧凑导航栏」后应用，可先预览'
+                    : dockGlassSummary(
+                        blurEffects: settings.blurEffects,
+                        style: settings.dockGlassStyle,
+                        frost: settings.dockFrostAmount,
+                        refraction: settings.dockRefractionAmount,
+                      ),
                 leading: const GlyphIcon(Glyphs.eye, size: 20),
                 showChevron: true,
                 onPressed: () => openDockGlassSettings(context),
@@ -257,9 +257,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     subtitle: unread > 0
                         ? '$unread 条未读 · 评论 ${center.unreadOf(NoticeKind.comment)} · '
                               '赞 ${center.unreadOf(NoticeKind.like)}'
-                        : (repo.hasSession()
-                              ? '评论与赞都集中在这里'
-                              : '登录后才会收到通知'),
+                        : (repo.hasSession() ? '评论与赞都集中在这里' : '登录后才会收到通知'),
                     leading: const GlyphIcon(HoboGlyphs.messages, size: 20),
                     showChevron: true,
                     onPressed: () => openNoticeCenter(context),
@@ -294,7 +292,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   HoboRow(
                     title: '自动检查',
                     subtitle: settings.notifyInterval == NotifyInterval.off
-                        ? '只在打开通知中心时拉取'
+                        ? '打开通知中心或手动刷新时检查'
                         : settings.notifyInterval.label,
                     leading: const GlyphIcon(HoboGlyphs.clock, size: 20),
                     showChevron: true,
@@ -304,77 +302,77 @@ class _SettingsPageState extends State<SettingsPage> {
               );
             },
           ),
-          // 评论区样式 + 预览：与 TiebaFrosted 同一套模块——一段胶囊切换 + 一句说明，
-          // 预览渲染的就是详情页那个 CommentTile，改完立刻看得到。
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 18, 16, 8),
-            child: Text(
-              '评论区样式',
-              style: AppTextStyle.footnote
-                  .of(context, emphasized: true)
-                  .copyWith(color: context.colorScheme.onSurfaceVariant),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: HoboCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  HoboCapsule<CommentStyle?>(
-                    value: settings.followFeedStyle
-                        ? null
-                        : settings.commentStyle,
-                    onChanged: settings.applyCommentStyle,
-                    segments: const [
-                      (null, '跟随布局'),
-                      (CommentStyle.card, '卡片'),
-                      (CommentStyle.merged, '融合'),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    settings.commentStyle.summary,
-                    style: AppTextStyle.caption1.of(context).copyWith(
-                      color: context.colorScheme.onSurfaceVariant,
+          HoboSection(
+            title: '评论区样式',
+            children: [
+              Padding(
+                padding: compact
+                    ? const EdgeInsets.fromLTRB(12, 0, 12, 6)
+                    : const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PanelSelector<CommentStyle?>(
+                      value: settings.followFeedStyle
+                          ? null
+                          : settings.commentStyle,
+                      onChanged: settings.applyCommentStyle,
+                      segments: const [
+                        (null, '跟随布局'),
+                        (CommentStyle.card, '卡片'),
+                        (CommentStyle.merged, '融合'),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Text(
-                        '行距与留白',
-                        style: AppTextStyle.subheadline.of(context),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${(settings.commentSpacing * 100).round()}%',
-                        style: AppTextStyle.caption1.of(context).copyWith(
-                          color: context.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      if ((settings.commentSpacing - 1).abs() >= 0.001)
-                        TextButton(
-                          onPressed: () => settings.applyCommentSpacing(1),
-                          child: const Text('重置'),
-                        ),
-                    ],
-                  ),
-                  // 滑杆直接调楼间距与楼内留白，下面的预览同一条数值，拖到哪看到哪。
-                  Slider(
-                    value: settings.commentSpacing.clamp(
-                      minCommentSpacing,
-                      maxCommentSpacing,
+                    const SizedBox(height: 10),
+                    Text(
+                      settings.commentStyle.summary,
+                      style: AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
                     ),
-                    min: minCommentSpacing,
-                    max: maxCommentSpacing,
-                    divisions:
-                        ((maxCommentSpacing - minCommentSpacing) * 20).round(),
-                    onChanged: settings.applyCommentSpacing,
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Text(
+                          '行距与留白',
+                          style: AppTextStyle.subheadline
+                              .of(context)
+                              .copyWith(fontSize: compact ? 14 : null),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${(settings.commentSpacing * 100).round()}%',
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                        if ((settings.commentSpacing - 1).abs() >= 0.001)
+                          TextButton(
+                            onPressed: () => settings.applyCommentSpacing(1),
+                            child: const Text('重置'),
+                          ),
+                      ],
+                    ),
+                    // 滑杆直接调楼间距与楼内留白，下面的预览同一条数值，拖到哪看到哪。
+                    Slider(
+                      value: settings.commentSpacing.clamp(
+                        minCommentSpacing,
+                        maxCommentSpacing,
+                      ),
+                      min: minCommentSpacing,
+                      max: maxCommentSpacing,
+                      divisions: ((maxCommentSpacing - minCommentSpacing) * 20)
+                          .round(),
+                      onChanged: settings.applyCommentSpacing,
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
           CommentStylePreview(
             style: settings.commentStyle,
@@ -394,9 +392,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               HoboRow(
                 title: '检查更新',
-                subtitle: _checkingUpdate
-                    ? '正在检查新版本…'
-                    : '当前版本 $_version',
+                subtitle: _checkingUpdate ? '正在检查新版本…' : '当前版本 $_version',
                 leading: const GlyphIcon(HoboGlyphs.download, size: 20),
                 trailing: _checkingUpdate
                     ? const ActivityIndicator(size: 18)
@@ -504,8 +500,13 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           if (session != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: compact
+                  ? const EdgeInsets.fromLTRB(8, 8, 8, 0)
+                  : const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: HoboCard(
+                fill: compact ? context.paper : null,
+                radius: compact ? 8 : hoboCardRadius,
+                padding: EdgeInsets.all(compact ? 12 : 16),
                 onPressed: () => _logout(repo),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -518,9 +519,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(width: 8),
                     Text(
                       '退出登录',
-                      style: AppTextStyle.body.of(context).copyWith(
-                        color: context.colorScheme.error,
-                      ),
+                      style: AppTextStyle.body
+                          .of(context)
+                          .copyWith(
+                            fontSize: compact ? 14 : null,
+                            color: context.colorScheme.error,
+                          ),
                     ),
                   ],
                 ),
@@ -537,9 +541,10 @@ class _SettingsPageState extends State<SettingsPage> {
   String _tabletSummary(BuildContext context, Settings settings) {
     final tablet = context.usesNavigationRail;
     return switch (settings.tabletLayout) {
-      TabletLayout.auto => tablet
-          ? '跟随屏幕 · 当前是平板形态（侧栏${context.canShowTwoPane ? ' + 双栏' : ''}）'
-          : '跟随屏幕 · 当前是手机形态（底栏 + 单栏）',
+      TabletLayout.auto =>
+        tablet
+            ? '跟随屏幕 · 当前是平板形态（侧栏${context.canShowTwoPane ? ' + 双栏' : ''}）'
+            : '跟随屏幕 · 当前是手机形态（底栏 + 单栏）',
       TabletLayout.tablet => '已强制平板：窄屏也用侧栏，宽 ≥ 720dp 才开双栏',
       TabletLayout.phone => '已强制手机：平板也用底栏 + 单栏',
     };
@@ -621,14 +626,15 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
     final saved = settings.visibleFeedTabs;
     final initial = saved ?? {for (final option in options) option.key};
-    final picked = await showFloatingDialog<Set<String>>(
+    final picked = await showPanelDialog<Set<String>>(
       context: context,
       child: _FeedTabsDialog(options: options, selected: initial),
     );
     if (picked == null || !mounted) return;
     // 本次没拉到的关注分组（接口失败）不要因为保存而从已选里消失。
     final known = {for (final option in options) option.key};
-    final kept = saved?.where((key) => !known.contains(key)) ?? const <String>{};
+    final kept =
+        saved?.where((key) => !known.contains(key)) ?? const <String>{};
     final keys = {...picked, ...kept};
     settings.applyVisibleFeedTabs(keys);
     if (!keys.contains(settings.feedTab.key)) {
@@ -659,7 +665,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _pickHotBoards(Settings settings) async {
     final selected = {...settings.hotBoards};
-    await showFloatingDialog<void>(
+    await showPanelDialog<void>(
       context: context,
       child: _HotBoardDialog(selected: selected, settings: settings),
     );
@@ -685,11 +691,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final applied = await AppIcon.apply(picked);
     if (!mounted) return;
     if (applied == null) {
-      showHoboToast(
-        context,
-        '已记住选择，但这台设备不支持改桌面图标',
-        level: BannerLevel.warning,
-      );
+      showHoboToast(context, '已记住选择，但这台设备不支持改桌面图标', level: BannerLevel.warning);
     } else {
       showHoboToast(context, '已切换为${applied.label}，回桌面看看');
     }
@@ -707,17 +709,19 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _pickNotifyInterval(Settings settings) async {
-    await showHoboActionSheet(
+    final interval = await showHoboChoices<NotifyInterval>(
       context,
       title: '自动检查通知',
-      actions: [
-        for (final interval in NotifyInterval.values)
-          (
-            interval == NotifyInterval.off ? '关闭（只在下拉时拉取）' : interval.label,
-            () => settings.applyNotifyInterval(interval),
+      choices: [
+        for (final item in NotifyInterval.values)
+          HoboChoice(
+            value: item,
+            label: item == NotifyInterval.off ? '关闭自动检查' : item.label,
+            selected: item == settings.notifyInterval,
           ),
       ],
     );
+    if (interval != null && mounted) settings.applyNotifyInterval(interval);
   }
 
   Future<void> _pickVideoSpeed(Settings settings) async {
@@ -789,7 +793,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _showDonation() async {
-    await showFloatingDialog<void>(
+    await showPanelDialog<void>(
       context: context,
       child: const _DonationDialog(),
     );
@@ -936,17 +940,20 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = context.compactPanel;
     final account = _findAccount(context, session?.uid);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 8)
+          : const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: HoboCard(
+        fill: compact ? context.paper : null,
+        radius: compact ? 8 : hoboCardRadius,
+        padding: EdgeInsets.all(compact ? 12 : 16),
         onPressed: session == null ? onLogin : onAccounts,
         child: Row(
           children: [
-            Avatar(
-              url: account?.avatar ?? '',
-              size: 48,
-            ),
+            Avatar(url: account?.avatar ?? '', size: compact ? 36 : 48),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -958,20 +965,24 @@ class _AccountCard extends StatelessWidget {
                         : (account?.name.isNotEmpty == true
                               ? account!.name
                               : session!.uid),
-                    style: AppTextStyle.headline.of(context).copyWith(
-                      fontSize: 17,
-                      color: context.colorScheme.onSurface,
-                    ),
+                    style: AppTextStyle.headline
+                        .of(context)
+                        .copyWith(
+                          fontSize: compact ? 15 : 17,
+                          color: context.colorScheme.onSurface,
+                        ),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     session == null
                         ? '登录后可以关注、评论、发布'
                         : (session!.loggedIn ? '网页登录态' : '登录已过期'),
-                    style: AppTextStyle.footnote.of(context).copyWith(
-                      fontSize: 12,
-                      color: context.colorScheme.onSurfaceVariant,
-                    ),
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(
+                          fontSize: 12,
+                          color: context.colorScheme.onSurfaceVariant,
+                        ),
                   ),
                 ],
               ),
@@ -983,10 +994,12 @@ class _AccountCard extends StatelessWidget {
                 onTap: onProfile,
                 child: Text(
                   '主页',
-                  style: AppTextStyle.footnote.of(context).copyWith(
-                    fontSize: 13,
-                    color: context.colorScheme.primary,
-                  ),
+                  style: AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(
+                        fontSize: 13,
+                        color: context.colorScheme.primary,
+                      ),
                 ),
               ),
           ],
@@ -1010,9 +1023,8 @@ class _DonationDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return PanelDialog(
       title: '赞赏码',
-      showRim: false,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -1038,9 +1050,9 @@ class _DonationDialog extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             '微信 / 支付宝扫一扫，感谢支持',
-            style: AppTextStyle.caption1.of(context).copyWith(
-              color: context.colorScheme.onSurfaceVariant,
-            ),
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: context.colorScheme.onSurfaceVariant),
           ),
         ],
       ),
@@ -1064,9 +1076,8 @@ class _HotBoardDialogState extends State<_HotBoardDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return PanelDialog(
       title: '热搜榜',
-      showRim: false,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -1097,10 +1108,12 @@ class _HotBoardDialogState extends State<_HotBoardDialog> {
           const SizedBox(height: 4),
           Text(
             '一个都不选时，发现页不显示热搜区块',
-            style: AppTextStyle.caption1.of(context).copyWith(
-              fontSize: 11,
-              color: context.colorScheme.onSurfaceVariant,
-            ),
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(
+                  fontSize: 11,
+                  color: context.colorScheme.onSurfaceVariant,
+                ),
           ),
         ],
       ),
@@ -1132,9 +1145,8 @@ class _FeedTabsDialogState extends State<_FeedTabsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return PanelDialog(
       title: '微博页栏目',
-      showRim: false,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -1178,9 +1190,9 @@ class _FeedTabsDialogState extends State<_FeedTabsDialog> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     '至少保留一个栏目',
-                    style: AppTextStyle.caption1.of(context).copyWith(
-                      color: context.colorScheme.error,
-                    ),
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: context.colorScheme.error),
                   ),
                 ),
             ],
@@ -1194,7 +1206,7 @@ class _FeedTabsDialogState extends State<_FeedTabsDialog> {
 /// 强调色选择：预设 + 自定义十六进制。
 Future<void> showAccentPicker(BuildContext context) async {
   final settings = context.read<Settings>();
-  final picked = await showFloatingDialog<int>(
+  final picked = await showPanelDialog<int>(
     context: context,
     child: _AccentDialog(current: settings.accentColor),
   );
@@ -1232,9 +1244,8 @@ class _AccentDialogState extends State<_AccentDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return PanelDialog(
       title: '强调色',
-      showRim: false,
       hasFields: true,
       actions: [
         TextButton(
@@ -1280,10 +1291,12 @@ class _AccentDialogState extends State<_AccentDialog> {
                       const SizedBox(height: 4),
                       Text(
                         preset.label,
-                        style: AppTextStyle.caption1.of(context).copyWith(
-                          fontSize: 10,
-                          color: context.colorScheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(
+                              fontSize: 10,
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
                       ),
                     ],
                   ),
@@ -1293,9 +1306,7 @@ class _AccentDialogState extends State<_AccentDialog> {
           const SizedBox(height: 12),
           TextField(
             controller: _hex,
-            decoration: const InputDecoration(
-              hintText: '自定义 #RRGGBB',
-            ),
+            decoration: const InputDecoration(hintText: '自定义 #RRGGBB'),
             onSubmitted: (_) => _applyCustom(),
           ),
         ],
@@ -1306,11 +1317,7 @@ class _AccentDialogState extends State<_AccentDialog> {
 
 /// 评论区样式预览：渲染的就是详情页那个 [CommentTile]，样例文字和博主固定。
 class CommentStylePreview extends StatelessWidget {
-  const CommentStylePreview({
-    super.key,
-    required this.style,
-    this.spacing = 1,
-  });
+  const CommentStylePreview({super.key, required this.style, this.spacing = 1});
 
   final CommentStyle style;
 
@@ -1344,7 +1351,9 @@ class CommentStylePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      padding: context.compactPanel
+          ? const EdgeInsets.fromLTRB(8, 10, 8, 0)
+          : const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1368,12 +1377,20 @@ class CommentStylePreview extends StatelessWidget {
               ],
             ),
           ),
-          CommentTile(
-            comment: _comment,
-            authorId: _author.id,
-            style: style,
-            spacing: spacing,
-            onOpenReplies: () {},
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.compactPanel && style == CommentStyle.merged
+                  ? context.paper
+                  : null,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: CommentTile(
+              comment: _comment,
+              authorId: _author.id,
+              style: style,
+              spacing: spacing,
+              onOpenReplies: () {},
+            ),
           ),
         ],
       ),

@@ -1,8 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/font_scale.dart';
 import '../../data/models.dart';
+import '../../data/settings.dart';
 import '../font_tuning.dart';
 import 'common.dart';
 import 'reading_style.dart';
@@ -50,6 +52,10 @@ class NoticeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final author = user;
+    final (hideVerified, hideFanBadge) = context
+        .select<Settings?, (bool, bool)>(
+          (s) => (s?.hideVerified ?? false, s?.hideFanBadge ?? false),
+        );
     return HoboCard(
       fill: compact ? context.paper : null,
       radius: compact ? 8 : hoboCardRadius,
@@ -100,11 +106,12 @@ class NoticeCard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            if (author?.verified == true) ...[
+                            if (!hideVerified && author?.verified == true) ...[
                               const SizedBox(width: 4),
                               const VerifiedBadge(size: 13),
                             ],
-                            if (author?.fanBadge case final fanBadge?) ...[
+                            if (author?.fanBadge case final fanBadge?
+                                when !hideFanBadge) ...[
                               const SizedBox(width: 4),
                               FanBadgeChip(badge: fanBadge, compact: true),
                             ],

@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hobo/app.dart';
+import 'package:hobo/data/favorites_paging.dart';
 import 'package:hobo/data/follow_tags.dart';
 import 'package:hobo/data/image_disk_cache.dart';
 import 'package:hobo/data/models.dart';
@@ -25,7 +26,11 @@ Future<void> main() async {
   );
 }
 
-Future<HoboApp> previewApp(Directory dir, {bool signedIn = false}) async {
+Future<HoboApp> previewApp(
+  Directory dir, {
+  bool signedIn = false,
+  Future<bool> Function(String, bool)? onCommentLike,
+}) async {
   final settings = Settings(await SharedPreferences.getInstance())
     ..applyAutoCheckUpdate(false)
     ..applyFeedTab(const FeedTabSelection(FeedTabItem.recommend));
@@ -35,7 +40,12 @@ Future<HoboApp> previewApp(Directory dir, {bool signedIn = false}) async {
   for (var i = 0; i < 4; i++) {
     await _illustration(dir, i);
   }
-  final repo = _PreviewRepo(store: store, settings: settings, followTags: tags);
+  final repo = _PreviewRepo(
+    store: store,
+    settings: settings,
+    followTags: tags,
+    onCommentLike: onCommentLike,
+  );
   if (signedIn) {
     // 仅用于离线预览侧栏和个人主页，不使用设备上的账号。
     repo.session = const Session(cookie: 'SUB=preview', uid: 'u1', savedAt: 1);
@@ -153,7 +163,28 @@ class _PreviewRepo extends Repo {
     required super.store,
     required super.settings,
     required super.followTags,
+    this.onCommentLike,
   });
+
+  final Future<bool> Function(String, bool)? onCommentLike;
+
+  @override
+  Future<bool> likeComment(String id, {required bool liked}) async =>
+      onCommentLike?.call(id, liked) ?? true;
+
+  @override
+  Future<FavoritePage> onlineFavorites({
+    String? cursor,
+    bool force = false,
+    Set<String> known = const {},
+  }) async => FavoritePage(
+    items: posts,
+    rawCount: posts.length,
+    skipped: 0,
+    nextCursor: null,
+    reachedEnd: true,
+    repeated: false,
+  );
 
   final posts = [
     _post(1, '山野观察室', '清晨六点，山谷的雾终于散了。沿着山脊向东走，正好遇上今天的第一束光。', 8, images: [0]),

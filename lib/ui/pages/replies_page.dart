@@ -6,6 +6,7 @@ import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../routes.dart';
+import '../widgets/comment_likes.dart';
 import '../widgets/comment_tile.dart';
 import '../widgets/common.dart';
 import '../widgets/image_actions.dart';
@@ -18,6 +19,7 @@ class RepliesPage extends StatefulWidget {
     required this.statusId,
     required this.mid,
     required this.comment,
+    this.likes,
     this.authorId = '',
     this.onFirstPage,
   });
@@ -25,6 +27,7 @@ class RepliesPage extends StatefulWidget {
   final String statusId;
   final String mid;
   final Comment comment;
+  final CommentLikes? likes;
   final String authorId;
   final ValueChanged<CommentPage>? onFirstPage;
 
@@ -34,6 +37,7 @@ class RepliesPage extends StatefulWidget {
 
 class _RepliesPageState extends State<RepliesPage> {
   final List<Comment> _replies = [];
+  late final _likes = widget.likes ?? CommentLikes();
   String _maxId = '0';
   int _maxIdType = 0;
   int _total = 0;
@@ -140,37 +144,47 @@ class _RepliesPageState extends State<RepliesPage> {
         );
     final reading = context.readingDetail;
     final side = reading ? 0.0 : 16.0;
+    final compact = reading && context.compactPanel;
     return HoboPage(
+      compact: compact,
       backgroundColor: reading ? context.paper : null,
       title: '共 $total 条回复',
       leading: const HoboBackButton(),
       body: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(side, pageTopInset(context), side, 0),
+            padding: EdgeInsets.fromLTRB(
+              side,
+              compact ? 0 : pageTopInset(context),
+              side,
+              0,
+            ),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 // 被回复的那一层评论放在最上面。
-                CommentTile(
-                  comment: widget.comment,
-                  authorId: widget.authorId,
-                  // 整页下面就是全部回复，原评论里再摆一遍预览会重复。
-                  showReplies: false,
-                  style: commentStyle,
-                  spacing: commentSpacing,
-                  onUser: (user) => openUser(context, user),
-                  onLink: (url) => handleLink(context, url),
-                  onOpenImage: (pics, index) =>
-                      openImages(context, pics: pics, index: index),
-                  onLongPressImage: (pics, index) =>
-                      showImageActions(context, pics: pics, index: index),
-                  onLongPress: () => showCommentActions(
-                    context,
-                    widget.comment,
-                    onReply: () => _replyTo(widget.comment),
+                _likes.bind(
+                  widget.comment,
+                  (comment, toggleLike) => CommentTile(
+                    comment: comment,
+                    authorId: widget.authorId,
+                    // 整页下面就是全部回复，原评论里再摆一遍预览会重复。
+                    showReplies: false,
+                    style: commentStyle,
+                    spacing: commentSpacing,
+                    onUser: (user) => openUser(context, user),
+                    onLink: (url) => handleLink(context, url),
+                    onOpenImage: (pics, index) =>
+                        openImages(context, pics: pics, index: index),
+                    onLongPressImage: (pics, index) =>
+                        showImageActions(context, pics: pics, index: index),
+                    onLongPress: () => showCommentActions(
+                      context,
+                      comment,
+                      onReply: () => _replyTo(comment),
+                    ),
+                    onReply: () => _replyTo(comment),
+                    onLike: toggleLike,
                   ),
-                  onReply: () => _replyTo(widget.comment),
-                  onLike: null,
                 ),
                 Padding(
                   padding: EdgeInsets.symmetric(
@@ -181,10 +195,12 @@ class _RepliesPageState extends State<RepliesPage> {
                     children: [
                       Text(
                         '全部回复',
-                        style: AppTextStyle.headline.of(context).copyWith(
-                          fontSize: 15,
-                          color: context.colorScheme.onSurface,
-                        ),
+                        style: AppTextStyle.headline
+                            .of(context)
+                            .copyWith(
+                              fontSize: 15,
+                              color: context.colorScheme.onSurface,
+                            ),
                       ),
                       const Spacer(),
                       if (_loadingMore) const ActivityIndicator(size: 14),
@@ -208,13 +224,14 @@ class _RepliesPageState extends State<RepliesPage> {
                 child: Center(
                   child: Text(
                     _error ??
-                        (total > 0 && _maxId.isEmpty && widget.comment.replies.isEmpty
+                        (total > 0 &&
+                                _maxId.isEmpty &&
+                                widget.comment.replies.isEmpty
                             ? '$total 条回复不可见'
                             : '还没有回复'),
-                    style: AppTextStyle.caption1.of(context).copyWith(
-                      fontSize: 11,
-                      color: context.readingMeta,
-                    ),
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(fontSize: 11, color: context.readingMeta),
                   ),
                 ),
               ),
@@ -225,26 +242,29 @@ class _RepliesPageState extends State<RepliesPage> {
               sliver: SliverList.builder(
                 itemCount: _replies.length,
                 itemBuilder: (context, index) {
-                  final reply = _replies[index];
-                  return CommentTile(
-                    key: ValueKey(reply.id.isEmpty ? 'r$index' : reply.id),
-                    comment: reply,
-                    authorId: widget.authorId,
-                    nested: true,
-                    style: commentStyle,
-                    spacing: commentSpacing,
-                    onUser: (user) => openUser(context, user),
-                    onLink: (url) => handleLink(context, url),
-                    onOpenImage: (pics, index) =>
-                        openImages(context, pics: pics, index: index),
-                    onLongPressImage: (pics, index) =>
-                        showImageActions(context, pics: pics, index: index),
-                    onLongPress: () => showCommentActions(
-                      context,
-                      reply,
+                  return _likes.bind(
+                    _replies[index],
+                    (reply, toggleLike) => CommentTile(
+                      key: ValueKey(reply.id.isEmpty ? 'r$index' : reply.id),
+                      comment: reply,
+                      authorId: widget.authorId,
+                      nested: true,
+                      onLike: toggleLike,
+                      style: commentStyle,
+                      spacing: commentSpacing,
+                      onUser: (user) => openUser(context, user),
+                      onLink: (url) => handleLink(context, url),
+                      onOpenImage: (pics, index) =>
+                          openImages(context, pics: pics, index: index),
+                      onLongPressImage: (pics, index) =>
+                          showImageActions(context, pics: pics, index: index),
+                      onLongPress: () => showCommentActions(
+                        context,
+                        reply,
+                        onReply: () => _replyTo(reply),
+                      ),
                       onReply: () => _replyTo(reply),
                     ),
-                    onReply: () => _replyTo(reply),
                   );
                 },
               ),
@@ -265,9 +285,9 @@ class _RepliesPageState extends State<RepliesPage> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     '没有更多回复了',
-                    style: AppTextStyle.caption1.of(context).copyWith(
-                      color: context.colorScheme.onSurfaceVariant,
-                    ),
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: context.colorScheme.onSurfaceVariant),
                   ),
                 ),
               ),

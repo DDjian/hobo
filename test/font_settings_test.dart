@@ -259,6 +259,13 @@ void main() {
       expect(isDefaultFontTuning(settings.fontTuning), isTrue);
       expect(
         tester.widget<Text>(find.text('Longquawl')).style!.fontWeight,
+        FontWeight.w500,
+      );
+      expect(commentBefore, 12.5);
+      settings.applyFeedLayout(FeedLayout.card);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.text('Longquawl')).style!.fontWeight,
         FontWeight.w600,
       );
       expect(find.text('全部重置'), findsNothing);

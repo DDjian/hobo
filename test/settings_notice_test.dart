@@ -66,6 +66,9 @@ void main() {
   });
 
   testWidgets('设置里有通知分组：四个开关 + 通知中心入口', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
     // 先拉一次，拿到 1 条评论未读，入口那行才有「条未读」。
     await center.refresh(announce: false);
 
@@ -108,17 +111,33 @@ void main() {
     }
     expect(find.textContaining('条未读'), findsOneWidget);
 
-    // 入口那一行挂在浮动顶栏下面，直接触发它的回调，验证入口接的是通知中心。
-    final entry = tester.widget<HoboRow>(
-      find
-          .ancestor(
-            of: find.text('通知中心'),
-            matching: find.byType(HoboRow),
-          )
-          .first,
+    expect(tester.widget<Text>(find.text('评论通知')).style?.fontSize, 14);
+    final toggle = find.descendant(
+      of: find.ancestor(of: find.text('点赞通知'), matching: find.byType(HoboRow)),
+      matching: find.byType(Switch),
     );
-    expect(entry.onPressed, isNotNull);
-    entry.onPressed!();
+    final before = settings.notifyLikes;
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(settings.notifyLikes, !before);
+    await tester.ensureVisible(find.text('自动检查'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动检查'));
+    await tester.pumpAndSettle();
+    expect(find.text('自动检查通知'), findsOneWidget);
+    await tester.tap(find.text('每 30 分钟'));
+    await tester.pumpAndSettle();
+    expect(settings.notifyInterval, NotifyInterval.thirty);
+    await tester.tap(find.text('自动检查'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('关闭自动检查'));
+    await tester.pumpAndSettle();
+    expect(settings.notifyInterval, NotifyInterval.off);
+    await tester.ensureVisible(find.text('通知中心'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('通知中心'));
     await tester.pumpAndSettle();
     expect(find.byType(NoticeCenterPage), findsOneWidget);
   });

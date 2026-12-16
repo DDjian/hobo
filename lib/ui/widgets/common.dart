@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../data/settings.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
+import 'reading_style.dart';
 
 /// 轻提示：走 prism 的通知横幅，和系统通知同一套观感。
 void showHoboToast(
@@ -86,7 +87,7 @@ Future<String?> showHoboInputDialog(
   bool multiline = false,
   String confirmText = '确定',
 }) {
-  return showFloatingDialog<String>(
+  return showPanelDialog<String>(
     context: context,
     child: _InputDialog(
       title: title,
@@ -134,9 +135,8 @@ class _InputDialogState extends State<_InputDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return PanelDialog(
       title: widget.title,
-      showRim: false,
       hasFields: true,
       actions: [
         TextButton(
@@ -299,6 +299,37 @@ class HoboAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// 设置及其子页在手机上跟随紧凑导航。平板双栏继续使用原有布局。
+extension PanelLayout on BuildContext {
+  bool get compactPanel =>
+      select<Settings?, bool>((s) => s?.compactNavigation ?? false) &&
+      !usesNavigationRail;
+
+  EdgeInsets panelPadding({double? side}) {
+    final compact = compactPanel;
+    final margin = side ?? (compact ? 8.0 : 16.0);
+    return EdgeInsets.fromLTRB(
+      margin,
+      compact ? 8 : pageTopInset(this),
+      margin,
+      compact ? MediaQuery.paddingOf(this).bottom + 16 : pageBottomInset(this),
+    );
+  }
+}
+
+class _PanelScope extends InheritedWidget {
+  const _PanelScope({required this.compact, required super.child});
+  final bool compact;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PanelScope>()?.compact ??
+      false;
+
+  @override
+  bool updateShouldNotify(_PanelScope oldWidget) =>
+      compact != oldWidget.compact;
+}
+
 /// 页面骨架：浮动标题栏 + 内容。内容自己处理顶部留白（见 [pageTopInset]）。
 class HoboPage extends StatelessWidget {
   const HoboPage({
@@ -313,6 +344,7 @@ class HoboPage extends StatelessWidget {
     this.backgroundColor,
     this.resizeToAvoidBottomInset,
     this.hidden = false,
+    this.compact = false,
   });
 
   final String title;
@@ -328,23 +360,57 @@ class HoboPage extends StatelessWidget {
   /// 滚动内容时整条顶栏向上滑走，和首页信息流一致。
   final bool hidden;
 
+  /// 紧凑页固定顶栏，内容无需额外预留系统状态栏和标题栏高度。
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     return PrismScaffold(
-      backgroundColor: backgroundColor,
+      backgroundColor:
+          backgroundColor ?? (compact ? context.readingBackground : null),
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-      bar: HoboAppBar(
-        leading: leading,
-        title: Text(title),
-        titleTextStyle:
-            titleTextStyle ??
-            AppTextStyle.title3
-                .of(context, emphasized: true)
-                .copyWith(color: context.colorScheme.onSurface),
-        actions: actions,
-        hidden: hidden,
-      ),
-      body: body,
+      // 由 PrismScaffold 统一为固定标题预留安全区，避免滚动内容被顶栏遮住。
+      headerBuilder: compact ? (_) => const SizedBox.shrink() : null,
+      bar: compact
+          ? PreferredSize(
+              preferredSize: const Size.fromHeight(48),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: context.paper,
+                  border: Border(
+                    bottom: BorderSide(color: context.hairline, width: .5),
+                  ),
+                ),
+                child: AppBar(
+                  leading: leading,
+                  title: Text(title),
+                  toolbarHeight: 48,
+                  titleSpacing: 0,
+                  titleTextStyle:
+                      titleTextStyle ??
+                      AppTextStyle.body
+                          .of(context)
+                          .copyWith(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                            color: context.readingInk,
+                          ),
+                  actions: actions,
+                ),
+              ),
+            )
+          : HoboAppBar(
+              leading: leading,
+              title: Text(title),
+              titleTextStyle:
+                  titleTextStyle ??
+                  AppTextStyle.title3
+                      .of(context, emphasized: true)
+                      .copyWith(color: context.colorScheme.onSurface),
+              actions: actions,
+              hidden: hidden,
+            ),
+      body: _PanelScope(compact: compact, child: body),
       foot: foot,
       footActions: footActions,
     );
@@ -516,9 +582,14 @@ class HoboCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final edge = border ?? (selected
-        ? BorderSide(color: scheme.primary.withValues(alpha: 0.55), width: 1.5)
-        : null);
+    final edge =
+        border ??
+        (selected
+            ? BorderSide(
+                color: scheme.primary.withValues(alpha: 0.55),
+                width: 1.5,
+              )
+            : null);
     final card = PressSurface(
       fill: fill ?? context.surfaceLevel.next.colorOf(scheme),
       shape: edge == null
@@ -575,57 +646,93 @@ class HoboRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = _PanelScope.of(context);
     final color = danger
         ? context.colorScheme.error
+        : compact
+        ? context.readingInk
         : context.colorScheme.onSurface;
     return PressSurface(
       fill: const Color(0x00000000),
       shape: AppShape.none,
-      padding: padding,
+      padding: compact
+          ? EdgeInsets.symmetric(
+              horizontal: padding.horizontal > 8 ? 12 : 4,
+              vertical: trailing is Switch ? 2 : 6,
+            )
+          : padding,
       onPressed: onPressed,
-      child: Row(
-        children: [
-          if (leading != null) ...[
-            IconTheme.merge(
-              data: IconThemeData(
-                color: danger
-                    ? context.colorScheme.error
-                    : context.colorScheme.primary,
-                size: 22,
-              ),
-              child: leading!,
-            ),
-            const SizedBox(width: 14),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: AppTextStyle.body.of(context).copyWith(color: color),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: compact ? 36 : 0),
+        child: Row(
+          children: [
+            if (leading != null) ...[
+              IconTheme.merge(
+                data: IconThemeData(
+                  color: danger
+                      ? context.colorScheme.error
+                      : compact
+                      ? context.readingLink
+                      : context.colorScheme.primary,
+                  size: 22,
                 ),
-                if (subtitle != null && subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+                child: leading!,
+              ),
+              SizedBox(width: compact ? 10 : 14),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    subtitle!,
-                    style: AppTextStyle.footnote
+                    title,
+                    style: AppTextStyle.body
                         .of(context)
-                        .copyWith(color: context.colorScheme.onSurfaceVariant),
+                        .copyWith(
+                          color: color,
+                          fontSize: compact ? 14 : null,
+                          fontWeight: compact ? FontWeight.w400 : null,
+                          height: compact ? 1.35 : null,
+                        ),
                   ),
+                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(
+                            color: compact
+                                ? context.readingMeta
+                                : context.colorScheme.onSurfaceVariant,
+                            fontSize: compact ? 11.5 : null,
+                            height: compact ? 1.35 : null,
+                          ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-          if (showChevron)
-            GlyphIcon(
-              Glyphs.chevronForward,
-              size: 18,
-              color: context.colorScheme.onSurfaceVariant,
-            ),
-        ],
+            if (trailing != null) ...[
+              const SizedBox(width: 12),
+              if (compact && trailing is Switch)
+                Transform.scale(
+                  scale: .8,
+                  transformHitTests: false,
+                  child: trailing,
+                )
+              else
+                trailing!,
+            ],
+            if (showChevron)
+              GlyphIcon(
+                Glyphs.chevronForward,
+                size: compact ? 15 : 18,
+                color: context.colorScheme.onSurfaceVariant,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -646,6 +753,8 @@ class HoboSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = _PanelScope.of(context);
+    final radius = compact ? 8.0 : hoboCardRadius;
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       if (i > 0) rows.add(const _Hairline());
@@ -656,33 +765,50 @@ class HoboSection extends StatelessWidget {
       children: [
         if (title != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 18, 16, 8),
+            padding: compact
+                ? const EdgeInsets.fromLTRB(18, 12, 16, 5)
+                : const EdgeInsets.fromLTRB(28, 18, 16, 8),
             child: Text(
               title!,
               style: AppTextStyle.footnote
                   .of(context, emphasized: true)
-                  .copyWith(color: context.colorScheme.onSurfaceVariant),
+                  .copyWith(
+                    fontSize: compact ? 12 : null,
+                    fontWeight: compact ? FontWeight.w500 : null,
+                    color: compact
+                        ? context.readingLink
+                        : context.colorScheme.onSurfaceVariant,
+                  ),
             ),
           ),
         Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
+          margin: EdgeInsets.symmetric(horizontal: compact ? 8 : 16),
           decoration: ShapeDecoration(
-            color: context.surfaceLevel.next.colorOf(context.colorScheme),
-            shape: AppShape.all(hoboCardRadius),
+            color: compact
+                ? context.paper
+                : context.surfaceLevel.next.colorOf(context.colorScheme),
+            shape: AppShape.all(radius),
           ),
           child: ClipRSuperellipse(
-            borderRadius: BorderRadius.circular(hoboCardRadius),
+            borderRadius: BorderRadius.circular(radius),
             child: Column(children: rows),
           ),
         ),
         if (footer != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 8, 28, 0),
+            padding: compact
+                ? const EdgeInsets.fromLTRB(18, 5, 18, 0)
+                : const EdgeInsets.fromLTRB(28, 8, 28, 0),
             child: Text(
               footer!,
               style: AppTextStyle.caption1
                   .of(context)
-                  .copyWith(color: context.colorScheme.onSurfaceVariant),
+                  .copyWith(
+                    fontSize: compact ? 11 : null,
+                    color: compact
+                        ? context.readingMeta
+                        : context.colorScheme.onSurfaceVariant,
+                  ),
             ),
           ),
       ],
@@ -707,6 +833,7 @@ class HoboEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = _PanelScope.of(context);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -715,7 +842,7 @@ class HoboEmpty extends StatelessWidget {
           children: [
             GlyphIcon(
               icon,
-              size: 44,
+              size: compact ? 32 : 44,
               color: context.colorScheme.onSurfaceVariant.withValues(
                 alpha: 0.5,
               ),
@@ -726,7 +853,11 @@ class HoboEmpty extends StatelessWidget {
               textAlign: TextAlign.center,
               style: AppTextStyle.headline
                   .of(context)
-                  .copyWith(color: context.colorScheme.onSurface),
+                  .copyWith(
+                    fontSize: compact ? 14 : null,
+                    fontWeight: compact ? FontWeight.w500 : null,
+                    color: context.colorScheme.onSurface,
+                  ),
             ),
             if (message != null) ...[
               const SizedBox(height: 6),
@@ -735,7 +866,10 @@ class HoboEmpty extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: AppTextStyle.footnote
                     .of(context)
-                    .copyWith(color: context.colorScheme.onSurfaceVariant),
+                    .copyWith(
+                      fontSize: compact ? 12 : null,
+                      color: context.colorScheme.onSurfaceVariant,
+                    ),
               ),
             ],
             if (action != null) ...[const SizedBox(height: 18), action!],
@@ -841,17 +975,131 @@ class HoboChoice<T> {
   final bool selected;
 }
 
-/// 选择一项：浮动对话框里的选项卡。返回选中的值，取消返回 null。
-///
-/// 这里刻意用 `showFloatingDialog` 而不是 `showSheet`：prism 的 SnapSheet 在内容比
-/// 初始 detent 高时会停在「hold」状态，整块内容不接收点击（表现为点了没反应）。
+/// 手机紧凑模式从底部展开菜单，平板和浮岛模式保留原对话框。
+Future<T?> showPanelDialog<T>({
+  required BuildContext context,
+  required Widget child,
+}) {
+  final compact =
+      context.read<Settings?>()?.compactNavigation == true &&
+      !context.usesNavigationRail;
+  if (!compact) return showFloatingDialog<T>(context: context, child: child);
+  return showGeneralDialog<T>(
+    context: context,
+    useRootNavigator: false,
+    barrierDismissible: true,
+    barrierLabel: '关闭',
+    barrierColor: const Color(0x66000000),
+    transitionDuration: const Duration(milliseconds: 190),
+    transitionBuilder: (_, animation, _, panel) => SlideTransition(
+      position: animation.drive(
+        Tween(
+          begin: const Offset(0, 1),
+          end: Offset.zero,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      ),
+      child: panel,
+    ),
+    pageBuilder: (context, _, _) => Padding(
+      padding: MediaQuery.viewInsetsOf(context),
+      child: SafeArea(
+        bottom: false,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 560,
+              maxHeight: MediaQuery.sizeOf(context).height * .8,
+            ),
+            child: Surface(
+              color: context.paper,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SafeArea(
+                top: false,
+                child: _PanelScope(compact: true, child: child),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// 操作菜单、复制选区与回复输入框共用标题和按钮，正文过长时单独滚动。
+class PanelDialog extends StatelessWidget {
+  const PanelDialog({
+    super.key,
+    required this.title,
+    required this.child,
+    required this.actions,
+    this.hasFields = false,
+  });
+
+  final String title;
+  final Widget child;
+  final List<Widget> actions;
+  final bool hasFields;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_PanelScope.of(context)) {
+      return AlertDialog(
+        title: title,
+        showRim: false,
+        hasFields: hasFields,
+        actions: actions,
+        child: child,
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Semantics(
+            header: true,
+            namesRoute: true,
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.body
+                  .of(context)
+                  .copyWith(
+                    color: context.readingInk,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+            ),
+          ),
+        ),
+        ColoredBox(color: context.hairline, child: const SizedBox(height: .5)),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: child,
+          ),
+        ),
+        ColoredBox(color: context.hairline, child: const SizedBox(height: .5)),
+        Row(children: [for (final action in actions) Expanded(child: action)]),
+      ],
+    );
+  }
+}
+
+/// 单选菜单返回选中的值，取消返回 null。
 Future<T?> showHoboChoices<T>(
   BuildContext context, {
   required String title,
   required List<HoboChoice<T>> choices,
   String cancelText = '取消',
 }) {
-  return showFloatingDialog<T>(
+  return showPanelDialog<T>(
     context: context,
     child: _ChoiceCard<T>(
       title: title,
@@ -874,46 +1122,44 @@ class _ChoiceCard<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    final compact = _PanelScope.of(context);
+    final rows = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final choice in choices)
+          HoboRow(
+            title: choice.label,
+            subtitle: choice.subtitle,
+            leading: choice.leading,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            trailing: choice.selected
+                ? GlyphIcon(
+                    HoboGlyphs.check,
+                    size: 18,
+                    color: context.colorScheme.primary,
+                  )
+                : null,
+            onPressed: () => Navigator.of(context).pop(choice.value),
+          ),
+      ],
+    );
+    return PanelDialog(
       title: title,
-      showRim: false,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(cancelText),
         ),
       ],
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.5,
-          minWidth: 240,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final choice in choices)
-                HoboRow(
-                  title: choice.label,
-                  subtitle: choice.subtitle,
-                  leading: choice.leading,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 10,
-                  ),
-                  trailing: choice.selected
-                      ? GlyphIcon(
-                          HoboGlyphs.check,
-                          size: 18,
-                          color: context.colorScheme.primary,
-                        )
-                      : null,
-                  onPressed: () => Navigator.of(context).pop(choice.value),
-                ),
-            ],
-          ),
-        ),
-      ),
+      child: compact
+          ? rows
+          : ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+                minWidth: 240,
+              ),
+              child: SingleChildScrollView(child: rows),
+            ),
     );
   }
 }

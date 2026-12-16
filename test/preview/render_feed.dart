@@ -11,6 +11,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobo/data/settings.dart';
 import 'package:hobo/ui/pages/image_viewer_page.dart';
+import 'package:hobo/ui/routes.dart';
+import 'package:hobo/ui/widgets/common.dart';
 import 'package:hobo/ui/widgets/status_card.dart';
 import 'package:hobo/ui/widgets/weibo_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,6 +45,29 @@ void main() {
     });
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(key: key, child: app));
+    Future<void> capture(String name) async {
+      for (
+        var i = 0;
+        i < 20 && PaintingBinding.instance.imageCache.pendingImageCount > 0;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        final boundary =
+            key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+        final pic = await boundary.toImage(pixelRatio: 2);
+        final data = await pic.toByteData(format: ui.ImageByteFormat.png);
+        pic.dispose();
+        await File('${output.path}/$name.png')
+            .writeAsBytes(data!.buffer.asUint8List());
+      });
+    }
+
     late TestGesture drag;
     for (final name in [
       'flat',
@@ -52,6 +77,7 @@ void main() {
       'drawer-pull',
       'drawer',
       'repost',
+      'replies',
       'original',
       'album',
       'album-detail',
@@ -101,7 +127,13 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.tap(find.byType(WeiboText).at(1));
+      } else if (name == 'replies') {
+        await tester.tap(find.textContaining('周末见，记得带水', findRichText: true));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('comment-like-reply-2')));
       } else if (name == 'original') {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         await tester.tap(find.byType(RetweetBlock));
       } else if (name == 'album') {
         for (var i = 0; i < 2; i++) {
@@ -161,7 +193,7 @@ void main() {
       } else if (name == 'ranking') {
         expect(find.text('微博热搜'), findsOneWidget);
       } else {
-        if (!name.startsWith('message-')) {
+        if (!name.startsWith('message-') && name != 'replies') {
           expect(find.byType(StatusCard), findsWidgets);
         }
         // 文件读取和图片解码运行在真实时钟上，逐帧等待所有图像就绪。
@@ -180,16 +212,58 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(RawImage), findsWidgets);
       }
-      await tester.runAsync(() async {
-        final boundary =
-            key.currentContext!.findRenderObject() as RenderRepaintBoundary;
-        final pic = await boundary.toImage(pixelRatio: 2);
-        final data = await pic.toByteData(format: ui.ImageByteFormat.png);
-        pic.dispose();
-        await File('${output.path}/$name.png')
-            .writeAsBytes(data!.buffer.asUint8List());
-      });
+      await capture(name);
+      if (name == 'reading' || name == 'replies') {
+        await tester.longPress(
+          name == 'reading'
+              ? find.byType(WeiboText).at(1)
+              : find.textContaining('周末见，记得带水', findRichText: true),
+        );
+        await tester.pumpAndSettle();
+        await capture('$name-menu');
+        await tester.tap(find.text(name == 'reading' ? '复制正文' : '复制评论'));
+        await tester.pumpAndSettle();
+        await capture('$name-copy');
+        await tester.tap(find.text('关闭'));
+        await tester.pumpAndSettle();
+      }
     }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    openSettings(tester.element(find.text('微博热搜').first));
+    await tester.pumpAndSettle();
+    await capture('settings');
+    for (final (name, open) in [
+      ('font', openFontSettings),
+      ('accounts', openAccounts),
+      ('about', openAbout),
+      ('history', openHistory),
+      ('drafts', openDrafts),
+      ('favorites', openFavorites),
+      ('glass', openDockGlassSettings),
+      ('cities', openNearbyCities),
+      ('notifications', openNoticeCenter),
+    ]) {
+      open(tester.element(find.byType(HoboPage).first));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<HoboPage>(find.byType(HoboPage).first).compact,
+        isTrue,
+      );
+      await capture(name);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+    await tester.scrollUntilVisible(
+      find.text('通知'),
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await capture('settings-notifications');
+    await tester.tap(find.text('自动检查'));
+    await tester.pumpAndSettle();
+    await capture('interval');
     await tester.pumpWidget(const SizedBox());
   });
 }

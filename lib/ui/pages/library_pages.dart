@@ -17,6 +17,7 @@ import '../widgets/app_icon.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/image_actions.dart';
+import '../widgets/reading_style.dart';
 import '../widgets/refresh.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/status_card.dart';
@@ -136,21 +137,20 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '收藏',
       leading: const HoboBackButton(),
       actions: [
         if (_online)
-          HoboBarAction(
-            label: '刷新',
-            onPressed: () => unawaited(_refresh()),
-          ),
+          HoboBarAction(label: '刷新', onPressed: () => unawaited(_refresh())),
       ],
-      body: _buildBody(context),
+      body: _buildBody(context, compact),
     );
   }
 
-  Widget _buildBody(BuildContext context) {
+  Widget _buildBody(BuildContext context, bool compact) {
     final dense = context.select<Settings, bool>((s) => s.denseFeed);
     if (_items.isEmpty) {
       if (_loading) return const HoboLoading(label: '正在读微博收藏…');
@@ -164,17 +164,19 @@ class _FavoritesPageState extends State<FavoritesPage> {
     }
     return HoboRefresh(
       onRefresh: _refresh,
-      topInset: context.appBarInset,
+      topInset: compact ? 8 : context.appBarInset,
       child: Column(
         children: [
-          if (_error != null) _noticeStrip(context),
+          if (_error != null) _noticeStrip(context, compact),
           Expanded(
             child: ListView.separated(
               padding: EdgeInsets.fromLTRB(
                 dense ? 0 : 16,
-                _error == null ? pageTopInset(context) : 8,
+                _error == null && !compact ? pageTopInset(context) : 8,
                 dense ? 0 : 16,
-                pageBottomInset(context),
+                compact
+                    ? MediaQuery.paddingOf(context).bottom + 16
+                    : pageBottomInset(context),
               ),
               itemCount: _items.length + 1,
               separatorBuilder: (_, _) => SizedBox(height: dense ? 0 : 10),
@@ -187,7 +189,8 @@ class _FavoritesPageState extends State<FavoritesPage> {
                   onOpenQuoted: (quoted) => openStatus(context, quoted),
                   onUser: (user) => openUser(context, user),
                   onLink: (url) => handleLink(context, url),
-                  onImage: (pics, i) => openImages(context, pics: pics, index: i),
+                  onImage: (pics, i) =>
+                      openImages(context, pics: pics, index: i),
                   onLongPressImage: (pics, i) =>
                       showImageActions(context, pics: pics, index: i),
                   onVideo: (videos, index) =>
@@ -208,10 +211,15 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
   /// 顶部提示条：刷新失败时不能再悄悄退回本机列表——之前正是这样，
   /// 用户看到的是「同步成功但只有最近这些」，实际是这一页根本没拉回来。
-  Widget _noticeStrip(BuildContext context) {
+  Widget _noticeStrip(BuildContext context, bool compact) {
     final scheme = context.colorScheme;
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, pageTopInset(context), 16, 0),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        compact ? 8 : pageTopInset(context),
+        16,
+        0,
+      ),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: ShapeDecoration(
@@ -221,7 +229,11 @@ class _FavoritesPageState extends State<FavoritesPage> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            GlyphIcon(HoboGlyphs.info, size: 15, color: scheme.onErrorContainer),
+            GlyphIcon(
+              HoboGlyphs.info,
+              size: 15,
+              color: scheme.onErrorContainer,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -337,7 +349,9 @@ class _HistoryPageState extends State<HistoryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '浏览历史',
       leading: const HoboBackButton(),
       actions: [
@@ -350,7 +364,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 title: '清空浏览历史？',
                 destructive: true,
               );
-              if (ok == true) {
+              if (ok == true && context.mounted) {
                 context.read<Store>().clearHistory();
                 _load();
               }
@@ -364,17 +378,14 @@ class _HistoryPageState extends State<HistoryPage> {
               icon: HoboGlyphs.clock,
             )
           : ListView.separated(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                pageTopInset(context),
-                16,
-                pageBottomInset(context),
-              ),
+              padding: context.panelPadding(),
               itemCount: _items.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final item = _items[index];
                 return HoboCard(
+                  radius: compact ? 8 : hoboCardRadius,
+                  fill: compact ? context.paper : null,
                   onPressed: () => openStatusById(context, item.id, item.mid),
                   onLongPress: () {
                     context.read<Store>().removeHistory(item.id);
@@ -391,7 +402,8 @@ class _HistoryPageState extends State<HistoryPage> {
                               item.user.isEmpty ? '微博' : item.user,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.subheadline.of(context)
+                              style: AppTextStyle.subheadline
+                                  .of(context)
                                   .copyWith(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -403,10 +415,12 @@ class _HistoryPageState extends State<HistoryPage> {
                             const SizedBox(width: 8),
                             Text(
                               formatWeiboTime('${item.time}'),
-                              style: AppTextStyle.caption1.of(context).copyWith(
-                                fontSize: 11,
-                                color: context.colorScheme.onSurfaceVariant,
-                              ),
+                              style: AppTextStyle.caption1
+                                  .of(context)
+                                  .copyWith(
+                                    fontSize: 11,
+                                    color: context.colorScheme.onSurfaceVariant,
+                                  ),
                             ),
                           ],
                         ],
@@ -416,10 +430,12 @@ class _HistoryPageState extends State<HistoryPage> {
                         item.text,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.footnote.of(context).copyWith(
-                          fontSize: 12.5,
-                          color: context.colorScheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(
+                              fontSize: 12.5,
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
                       ),
                     ],
                   ),
@@ -454,7 +470,9 @@ class _DraftsPageState extends State<DraftsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '草稿箱',
       leading: const HoboBackButton(),
       body: _items.isEmpty
@@ -471,12 +489,7 @@ class _DraftsPageState extends State<DraftsPage> {
               ),
             )
           : ListView.separated(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                pageTopInset(context),
-                16,
-                pageBottomInset(context),
-              ),
+              padding: context.panelPadding(),
               itemCount: _items.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
@@ -484,6 +497,8 @@ class _DraftsPageState extends State<DraftsPage> {
                 final hasText = draft.text.trim().isNotEmpty;
                 final hasImages = draft.images.isNotEmpty;
                 return HoboCard(
+                  radius: compact ? 8 : hoboCardRadius,
+                  fill: compact ? context.paper : null,
                   padding: const EdgeInsets.all(14),
                   onPressed: () async {
                     await openCompose(
@@ -500,7 +515,7 @@ class _DraftsPageState extends State<DraftsPage> {
                       title: '删除这条草稿？',
                       destructive: true,
                     );
-                    if (ok == true) {
+                    if (ok == true && context.mounted) {
                       context.read<Store>().removeDraft(draft.time);
                       _load();
                     }
@@ -513,19 +528,23 @@ class _DraftsPageState extends State<DraftsPage> {
                           draft.text,
                           maxLines: 4,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.body.of(context).copyWith(
-                            fontSize: 14,
-                            height: 1.4,
-                            color: context.colorScheme.onSurface,
-                          ),
+                          style: AppTextStyle.body
+                              .of(context)
+                              .copyWith(
+                                fontSize: 14,
+                                height: 1.4,
+                                color: context.colorScheme.onSurface,
+                              ),
                         )
                       else if (hasImages)
                         Text(
                           '图片草稿（${draft.images.length} 张）',
-                          style: AppTextStyle.body.of(context).copyWith(
-                            fontSize: 14,
-                            color: context.colorScheme.onSurfaceVariant,
-                          ),
+                          style: AppTextStyle.body
+                              .of(context)
+                              .copyWith(
+                                fontSize: 14,
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
                         ),
                       if (hasImages) ...[
                         const SizedBox(height: 8),
@@ -536,12 +555,15 @@ class _DraftsPageState extends State<DraftsPage> {
                         Text(
                           [
                             formatWeiboTime('${draft.time}'),
-                            if (hasText && hasImages) '${draft.images.length} 张图片',
+                            if (hasText && hasImages)
+                              '${draft.images.length} 张图片',
                           ].join(' · '),
-                          style: AppTextStyle.caption1.of(context).copyWith(
-                            fontSize: 11,
-                            color: context.colorScheme.onSurfaceVariant,
-                          ),
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(
+                                fontSize: 11,
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
                         ),
                       ],
                     ],
@@ -595,11 +617,13 @@ class _DraftThumbs extends StatelessWidget {
                       child: Center(
                         child: Text(
                           '+$extra',
-                          style: AppTextStyle.caption1.of(context).copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFFFFFFFF),
-                          ),
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFFFFFFFF),
+                              ),
                         ),
                       ),
                     ),
@@ -628,7 +652,9 @@ class _AccountsPageState extends State<AccountsPage> {
     final repo = context.watch<Repo>();
     final accounts = repo.store.accounts();
     final current = repo.session?.uid ?? '';
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '账号',
       leading: const HoboBackButton(),
       actions: [
@@ -638,12 +664,7 @@ class _AccountsPageState extends State<AccountsPage> {
         ),
       ],
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          pageTopInset(context),
-          16,
-          pageBottomInset(context),
-        ),
+        padding: context.panelPadding(side: compact ? 0 : 16),
         children: [
           if (accounts.isEmpty)
             const HoboEmpty(
@@ -652,41 +673,49 @@ class _AccountsPageState extends State<AccountsPage> {
               icon: HoboGlyphs.person,
             )
           else
-            HoboCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  for (final account in accounts)
-                    HoboRow(
-                      title: account.name.isEmpty ? account.uid : account.name,
-                      subtitle: account.uid == current ? '当前账号' : null,
-                      leading: Avatar(url: account.avatar, size: 32),
-                      trailing: account.uid == current
-                          ? GlyphIcon(
-                              HoboGlyphs.check,
-                              size: 18,
-                              color: context.colorScheme.primary,
-                            )
-                          : null,
-                      onPressed: () async {
-                        await repo.switchAccount(account);
-                        if (context.mounted) {
-                          showHoboToast(context, '已切换账号');
-                          Navigator.of(context).maybePop();
-                        }
-                      },
-                    ),
-                ],
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 0),
+              child: HoboCard(
+                radius: compact ? 8 : hoboCardRadius,
+                fill: compact ? context.paper : null,
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (final account in accounts)
+                      HoboRow(
+                        title: account.name.isEmpty
+                            ? account.uid
+                            : account.name,
+                        subtitle: account.uid == current ? '当前账号' : null,
+                        leading: Avatar(url: account.avatar, size: 32),
+                        trailing: account.uid == current
+                            ? GlyphIcon(
+                                HoboGlyphs.check,
+                                size: 18,
+                                color: context.colorScheme.primary,
+                              )
+                            : null,
+                        onPressed: () async {
+                          await repo.switchAccount(account);
+                          if (context.mounted) {
+                            showHoboToast(context, '已切换账号');
+                            Navigator.of(context).maybePop();
+                          }
+                        },
+                      ),
+                  ],
+                ),
               ),
             ),
-          const SizedBox(height: 16),
+          if (!compact) const SizedBox(height: 16),
           HoboSection(
             title: '本地模式',
             footer: '纯本地模式不写入任何账号 cookie，只领取访客身份用于浏览。',
             children: [
               HoboRow(
                 title: '纯本地浏览',
-                subtitle: context.watch<Settings>().localMode && !repo.hasSession()
+                subtitle:
+                    context.watch<Settings>().localMode && !repo.hasSession()
                     ? '已开启（无登录态只读）'
                     : '未开启',
                 leading: const GlyphIcon(HoboGlyphs.link, size: 20),
@@ -711,38 +740,39 @@ class AboutPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '关于',
       leading: const HoboBackButton(),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          pageTopInset(context),
-          16,
-          pageBottomInset(context),
-        ),
+        padding: context.panelPadding(side: compact ? 0 : 16),
         children: [
           const SizedBox(height: 12),
           Center(
             child: Column(
               children: [
-                HoboAppIcon(size: 76, shape: settings.iconShape),
+                HoboAppIcon(size: compact ? 56 : 76, shape: settings.iconShape),
                 const SizedBox(height: 14),
                 Text(
                   'seebo',
-                  style: AppTextStyle.title1.of(context).copyWith(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    color: context.colorScheme.onSurface,
-                  ),
+                  style: AppTextStyle.title1
+                      .of(context)
+                      .copyWith(
+                        fontSize: compact ? 20 : 26,
+                        fontWeight: compact ? FontWeight.w500 : FontWeight.w700,
+                        color: context.colorScheme.onSurface,
+                      ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   '版本 ${SeeboRelease.versionLabel}',
-                  style: AppTextStyle.footnote.of(context).copyWith(
-                    fontSize: 12,
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
+                  style: AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(
+                        fontSize: 12,
+                        color: context.colorScheme.onSurfaceVariant,
+                      ),
                 ),
                 const SizedBox(height: 10),
                 Padding(
@@ -751,11 +781,13 @@ class AboutPage extends StatelessWidget {
                     'seebo 是基于 Hobo 的第三方微博客户端，'
                     '采用 Flutter 与 prism_ui，支持紧凑阅读和横滑导航。',
                     textAlign: TextAlign.center,
-                    style: AppTextStyle.footnote.of(context).copyWith(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: context.colorScheme.onSurfaceVariant,
-                    ),
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(
+                          fontSize: 13,
+                          height: 1.5,
+                          color: context.colorScheme.onSurfaceVariant,
+                        ),
                   ),
                 ),
               ],
@@ -803,10 +835,12 @@ class AboutPage extends StatelessWidget {
           Center(
             child: Text(
               'Made with prism_ui',
-              style: AppTextStyle.caption1.of(context).copyWith(
-                fontSize: 11,
-                color: context.colorScheme.onSurfaceVariant,
-              ),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(
+                    fontSize: 11,
+                    color: context.colorScheme.onSurfaceVariant,
+                  ),
             ),
           ),
         ],

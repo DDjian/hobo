@@ -9,15 +9,16 @@ import '../../data/models.dart';
 import '../../data/notice_center.dart';
 import '../../data/repo.dart';
 import '../routes.dart';
-import '../widgets/capsule.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/notice_card.dart';
+import '../widgets/panel_selector.dart';
+import '../widgets/reading_style.dart';
 import '../widgets/refresh.dart';
 
 /// 通知中心：评论与赞合成一条时间线，未读按账号记在本地。
 ///
-/// 消息页按类型分四栏浏览，这里给的是「最近发生了什么」的一屏：胶囊筛类型，
+/// 按全部、评论或赞筛选，
 /// 点一条进对应微博并记为已读，右上角「全部已读」一次清掉角标。
 class NoticeCenterPage extends StatefulWidget {
   const NoticeCenterPage({super.key});
@@ -36,7 +37,9 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
     super.initState();
     // 打开就回源一次，但不再弹横幅（用户已经在看通知了）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(context.read<NoticeCenter>().refresh(announce: false));
+      if (mounted) {
+        unawaited(context.read<NoticeCenter>().refresh(announce: false));
+      }
     });
   }
 
@@ -54,7 +57,9 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
           if (item.kind == NoticeKind.like) item,
       ],
     };
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '通知中心',
       leading: const HoboBackButton(),
       actions: [
@@ -68,26 +73,23 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
       ],
       body: Column(
         children: [
-          SizedBox(height: pageTopInset(context)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: HoboCapsule<_Filter>(
-                    value: _filter,
-                    onChanged: (value) => setState(() => _filter = value),
-                    segments: const [
-                      (_Filter.all, '全部'),
-                      (_Filter.comment, '评论'),
-                      (_Filter.like, '赞'),
-                    ],
-                  ),
-                ),
+          if (!compact) SizedBox(height: pageTopInset(context)),
+          Container(
+            color: compact ? context.paper : null,
+            padding: compact
+                ? EdgeInsets.zero
+                : const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: PanelSelector<_Filter>(
+              value: _filter,
+              onChanged: (value) => setState(() => _filter = value),
+              segments: const [
+                (_Filter.all, '全部'),
+                (_Filter.comment, '评论'),
+                (_Filter.like, '赞'),
               ],
             ),
           ),
-          Expanded(child: _body(context, center, items)),
+          Expanded(child: _body(context, center, items, compact)),
         ],
       ),
     );
@@ -97,6 +99,7 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
     BuildContext context,
     NoticeCenter center,
     List<NoticeItem> items,
+    bool compact,
   ) {
     if (items.isEmpty) {
       if (center.loading) return const HoboLoading(label: '正在读通知…');
@@ -141,9 +144,9 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
       topInset: 8,
       child: ListView.separated(
         padding: EdgeInsets.fromLTRB(
-          16,
-          4,
-          16,
+          compact ? 8 : 16,
+          compact ? 8 : 4,
+          compact ? 8 : 16,
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         itemCount: items.length + 1,
@@ -155,15 +158,20 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
               child: Center(
                 child: Text(
                   _footer(center),
-                  style: AppTextStyle.caption1.of(context).copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(
+                        fontSize: compact ? 11 : null,
+                        color: compact
+                            ? context.readingMeta
+                            : context.colorScheme.onSurfaceVariant,
+                      ),
                 ),
               ),
             );
           }
           final item = items[index];
-          return _tile(context, center, item);
+          return _tile(context, center, item, compact);
         },
       ),
     );
@@ -181,10 +189,16 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
     return '更新于 ${formatWeiboTimeExact('$checkedAt')} · 下拉刷新';
   }
 
-  Widget _tile(BuildContext context, NoticeCenter center, NoticeItem item) {
+  Widget _tile(
+    BuildContext context,
+    NoticeCenter center,
+    NoticeItem item,
+    bool compact,
+  ) {
     final unread = center.isUnread(item.id);
     final status = item.status;
     return NoticeCard(
+      compact: compact,
       user: item.user,
       action: item.action,
       createdAt: item.createdAt,

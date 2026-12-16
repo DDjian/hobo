@@ -5,9 +5,10 @@ import 'package:provider/provider.dart';
 
 import '../../data/repo.dart';
 import '../../data/settings.dart';
-import '../widgets/capsule.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/panel_selector.dart';
+import '../widgets/reading_style.dart';
 import '../widgets/remote_image.dart';
 
 /// 底栏液态玻璃调节页：上方为可滚动高对比微博预览流 + 真实可拖拽底栏，下方为风格切换与双滑块控制区。
@@ -34,11 +35,8 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
 
   NavigationDockGlassStyle get _previewGlassStyle =>
       _style == DockGlassPreset.crystal
-          ? NavigationDockGlassStyle.crystal(
-              frost: _frost,
-              refraction: _refraction,
-            )
-          : const NavigationDockGlassStyle.prism();
+      ? NavigationDockGlassStyle.crystal(frost: _frost, refraction: _refraction)
+      : const NavigationDockGlassStyle.prism();
 
   @override
   void initState() {
@@ -155,12 +153,13 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
     final dockAvatar = _resolveAvatar(context, settings);
     final isCrystal = settings.blurEffects && _style == DockGlassPreset.crystal;
 
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '底栏液态玻璃',
       leading: const HoboBackButton(),
       actions: [
-        if (_isModified)
-          HoboBarAction(label: '恢复默认', onPressed: _reset),
+        if (_isModified) HoboBarAction(label: '恢复默认', onPressed: _reset),
       ],
       body: Column(
         children: [
@@ -172,9 +171,9 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
                     child: ListView(
                       key: const ValueKey('dock-glass-preview-list'),
                       padding: EdgeInsets.fromLTRB(
-                        16,
-                        pageTopInset(context),
-                        16,
+                        compact ? 8 : 16,
+                        compact ? 8 : pageTopInset(context),
+                        compact ? 8 : 16,
                         NavigationDock.heightOf(context) + 40,
                       ),
                       children: const [
@@ -270,7 +269,9 @@ class _PreviewHint extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Text(
-        '实时预览 · 可上下滚动卡片，并按住或拖动下方底栏体验折射与色散',
+        context.compactPanel
+            ? '仅预览 · 关闭「紧凑导航栏」后应用此样式'
+            : '实时预览 · 可上下滚动卡片，并按住或拖动下方底栏体验折射与色散',
         style: AppTextStyle.footnote
             .of(context, emphasized: true)
             .copyWith(color: context.colorScheme.onSurfaceVariant),
@@ -714,34 +715,40 @@ class _ControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    final compact = context.compactPanel;
     final frostPct = (frost * 100).round();
     final refractPct = (refraction * 100).round();
-    final controlScaler = MediaQuery.textScalerOf(context).clamp(
-      minScaleFactor: 0.9,
-      maxScaleFactor: 1.1,
-    );
+    final controlScaler = MediaQuery.textScalerOf(context)
+        .clamp(minScaleFactor: 0.9, maxScaleFactor: 1.1);
 
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: controlScaler),
       child: Container(
-        decoration: ShapeDecoration(
-          color: context.surfaceLevel.next.colorOf(scheme),
-          shape: const RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(AppCorner.xl),
-            ),
-          ),
-          shadows: [
-            BoxShadow(
-              color: scheme.shadow.withValues(
-                alpha: scheme.brightness == Brightness.dark ? 0.36 : 0.08,
+        decoration: compact
+            ? BoxDecoration(
+                color: context.paper,
+                border: Border(top: BorderSide(color: context.hairline)),
+              )
+            : ShapeDecoration(
+                color: context.surfaceLevel.next.colorOf(scheme),
+                shape: const RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(AppCorner.xl),
+                  ),
+                ),
+                shadows: [
+                  BoxShadow(
+                    color: scheme.shadow.withValues(
+                      alpha: scheme.brightness == Brightness.dark ? 0.36 : 0.08,
+                    ),
+                    blurRadius: 18,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
               ),
-              blurRadius: 18,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        padding: EdgeInsets.fromLTRB(20, 16, 20, bottomInset + 16),
+        padding: compact
+            ? EdgeInsets.fromLTRB(12, 4, 12, bottomInset + 8)
+            : EdgeInsets.fromLTRB(20, 16, 20, bottomInset + 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -777,7 +784,7 @@ class _ControlPanel extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
-            HoboCapsule<DockGlassPreset>(
+            PanelSelector<DockGlassPreset>(
               value: style,
               onChanged: onStyleChanged,
               segments: const [
@@ -789,10 +796,9 @@ class _ControlPanel extends StatelessWidget {
             if (style == DockGlassPreset.prism) ...[
               Text(
                 '当前使用 Prism 默认磨砂胶囊，在密集文字上方保持高对比度。切换到「清透液态玻璃」后可分别调节磨砂程度与边缘折射强度。',
-                style: AppTextStyle.footnote.of(context).copyWith(
-                  color: scheme.onSurfaceVariant,
-                  height: 1.45,
-                ),
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant, height: 1.45),
               ),
               const SizedBox(height: 10),
               FilledButton(

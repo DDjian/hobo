@@ -10,6 +10,7 @@ import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../../data/store.dart';
 import '../routes.dart';
+import '../widgets/comment_likes.dart';
 import '../widgets/comment_tile.dart';
 import '../widgets/common.dart';
 import '../widgets/copy_dialog.dart';
@@ -40,6 +41,7 @@ class DetailPage extends StatefulWidget {
 
 class _DetailPageState extends State<DetailPage> {
   final List<Comment> _comments = [];
+  final _commentLikes = CommentLikes();
   Status? _status;
   bool _loading = true;
   bool _loadingComments = true;
@@ -394,10 +396,7 @@ class _DetailPageState extends State<DetailPage> {
       return HoboEmpty(
         title: _error ?? '微博不见了',
         message: '可能已经被删除或仅自己可见',
-        action: TextButton(
-          onPressed: _loadStatus,
-          child: const Text('重试'),
-        ),
+        action: TextButton(onPressed: _loadStatus, child: const Text('重试')),
       );
     }
     final padding = reading
@@ -451,18 +450,22 @@ class _DetailPageState extends State<DetailPage> {
                         text: status.editCount > 0
                             ? '已编辑 ${status.editCount} 次'
                             : '已编辑',
-                        style: AppTextStyle.footnote.of(context).copyWith(
-                          fontSize: 13.5,
-                          color: context.colorScheme.onSurface,
-                        ),
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(
+                              fontSize: 13.5,
+                              color: context.colorScheme.onSurface,
+                            ),
                       ),
                       TextSpan(
                         text: ' · 查看编辑历史',
-                        style: AppTextStyle.footnote.of(context).copyWith(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          color: context.colorScheme.primary,
-                        ),
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              color: context.colorScheme.primary,
+                            ),
                       ),
                     ],
                   ),
@@ -568,7 +571,9 @@ class _DetailPageState extends State<DetailPage> {
               padding.right,
               0,
             ),
-            sliver: SliverList(delegate: SliverChildListDelegate(headerWidgets)),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate(headerWidgets),
+            ),
           ),
           if (_loadingComments && _comments.isEmpty)
             const SliverToBoxAdapter(
@@ -584,9 +589,9 @@ class _DetailPageState extends State<DetailPage> {
                 child: Center(
                   child: Text(
                     '还没有评论',
-                    style: AppTextStyle.footnote.of(context).copyWith(
-                      color: context.colorScheme.onSurfaceVariant,
-                    ),
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: context.colorScheme.onSurfaceVariant),
                   ),
                 ),
               ),
@@ -597,40 +602,47 @@ class _DetailPageState extends State<DetailPage> {
               sliver: SliverList.builder(
                 itemCount: _comments.length,
                 itemBuilder: (context, i) {
-                  final comment = _comments[i];
                   final generation = _previewGeneration;
-                  return CommentTile(
-                    repliesUnavailable: _unavailableReplies.contains(comment.id),
-                    key: ValueKey(comment.id.isEmpty ? 'c$i' : comment.id),
-                    comment: comment,
-                    floor: i + 1,
-                    authorId: status.user?.id ?? '',
-                    style: commentStyle,
-                    spacing: commentSpacing,
-                    onReply: () => _reply(comment),
-                    onLike: () => _likeComment(comment),
-                    onUser: (user) => openUser(context, user),
-                    onLink: (url) => handleLink(context, url),
-                    onOpenImage: (pics, index) =>
-                        openImages(context, pics: pics, index: index),
-                    onLongPressImage: (pics, index) =>
-                        showImageActions(context, pics: pics, index: index),
-                    // 长按一条评论取文字，点按仍是点赞 / 回复那一排。
-                    onLongPress: () => showCommentActions(
-                      context,
-                      comment,
-                      onReply: () => _reply(comment),
-                    ),
-                    // 「查看全部 N 条回复」展开这一层的全部回复。
-                    onOpenReplies: () => openReplies(
-                      context,
-                      statusId: status.id,
-                      mid: status.mid,
+                  final source = _comments[i];
+                  return _commentLikes.bind(
+                    source,
+                    (comment, toggleLike) => CommentTile(
+                      repliesUnavailable: _unavailableReplies.contains(
+                        comment.id,
+                      ),
+                      key: ValueKey(comment.id.isEmpty ? 'c$i' : comment.id),
                       comment: comment,
+                      floor: i + 1,
                       authorId: status.user?.id ?? '',
-                      onFirstPage: comment.replies.isEmpty
-                          ? (page) => _applyPreview(comment.id, page, generation)
-                          : null,
+                      style: commentStyle,
+                      spacing: commentSpacing,
+                      onReply: () => _reply(comment),
+                      onLike: toggleLike,
+                      onUser: (user) => openUser(context, user),
+                      onLink: (url) => handleLink(context, url),
+                      onOpenImage: (pics, index) =>
+                          openImages(context, pics: pics, index: index),
+                      onLongPressImage: (pics, index) =>
+                          showImageActions(context, pics: pics, index: index),
+                      // 长按一条评论取文字，点按仍是点赞 / 回复那一排。
+                      onLongPress: () => showCommentActions(
+                        context,
+                        comment,
+                        onReply: () => _reply(comment),
+                      ),
+                      // 「查看全部 N 条回复」展开这一层的全部回复。
+                      onOpenReplies: () => openReplies(
+                        context,
+                        statusId: status.id,
+                        mid: status.mid,
+                        comment: source,
+                        likes: _commentLikes,
+                        authorId: status.user?.id ?? '',
+                        onFirstPage: comment.replies.isEmpty
+                            ? (page) =>
+                                  _applyPreview(comment.id, page, generation)
+                            : null,
+                      ),
                     ),
                   );
                 },
@@ -642,9 +654,11 @@ class _DetailPageState extends State<DetailPage> {
                 child: _end
                     ? Text(
                         '没有更多评论了',
-                        style: AppTextStyle.caption1.of(context).copyWith(
-                          color: context.colorScheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
                       )
                     : TextButton(
                         onPressed: _loadingMore
@@ -670,26 +684,6 @@ class _DetailPageState extends State<DetailPage> {
         ],
       ),
     );
-  }
-
-  Future<void> _likeComment(Comment comment) async {
-    final repo = context.read<Repo>();
-    final index = _comments.indexWhere((c) => c.id == comment.id);
-    if (index < 0) return;
-    final next = !comment.liked;
-    setState(() {
-      _comments[index] = comment.copyWith(
-        liked: next,
-        likes: comment.likes + (next ? 1 : -1),
-      );
-    });
-    try {
-      await repo.likeComment(comment.id, liked: comment.liked);
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() => _comments[index] = comment);
-      showHoboToast(context, e.toString(), level: BannerLevel.error);
-    }
   }
 }
 

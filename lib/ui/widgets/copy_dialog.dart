@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'common.dart';
+import 'reading_style.dart';
 
 /// 「复制」面板：先把全文摆出来（可长按自由选取），再由用户点「复制全部」。
 ///
@@ -14,11 +15,10 @@ Future<void> showHoboCopyDialog(BuildContext context, String text) async {
     showHoboToast(context, '这里没有可复制的文字');
     return;
   }
-  final copied = await showFloatingDialog<bool>(
+  final copied = await showPanelDialog<bool>(
     context: context,
-    child: AlertDialog(
+    child: PanelDialog(
       title: '复制',
-      showRim: false,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
@@ -53,6 +53,33 @@ class _CopyTextBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    if (context.compactPanel) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '长按正文选中一段，拖两端手柄扩大范围',
+              style: TextStyle(fontSize: 11.5, color: context.readingMeta),
+            ),
+            const SizedBox(height: 10),
+            SelectionArea(
+              child: Text(
+                content,
+                style: AppTextStyle.body
+                    .of(context)
+                    .copyWith(
+                      fontSize: 14,
+                      height: 1.5,
+                      color: context.readingInk,
+                    ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final screen = MediaQuery.sizeOf(context);
     final width = (screen.width - 96).clamp(240.0, 420.0);
     final height = (screen.height * 0.45).clamp(180.0, 420.0);

@@ -12,7 +12,7 @@ import 'glyphs.dart';
 import 'press_scale.dart';
 import 'reading_style.dart';
 import 'remote_image.dart';
-import 'status_card.dart' show PicGrid;
+import 'status_card.dart' show FeedMetrics, PicGrid;
 import 'weibo_text.dart';
 
 /// 一条评论，按 TiebaFrosted 的楼层卡片排版：
@@ -94,19 +94,13 @@ class CommentTile extends StatelessWidget {
     final (density, timeOnly) = context.select<Settings, (FeedDensity, bool)>(
       (s) => (s.feedDensity, s.timeOnly),
     );
-    final size = switch (density) {
-      FeedDensity.compact => 12.5,
-      FeedDensity.standard => 13.5,
-      FeedDensity.comfortable => 14.5,
-    };
+    final size = density.commentSize;
     final meta = [
       if (comment.createdAt.isNotEmpty) formatWeiboTime(comment.createdAt),
       if (!timeOnly && comment.source.isNotEmpty) comment.source,
       if (!timeOnly && comment.region.isNotEmpty) comment.region,
     ].join(' · ');
-    final likeColor = comment.liked
-        ? context.colorScheme.error
-        : context.readingMeta;
+    final showLike = onLike != null || comment.likes > 0;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onLongPress: onLongPress,
@@ -117,105 +111,93 @@ class CommentTile extends StatelessWidget {
             bottom: BorderSide(width: .5, color: context.hairline),
           ),
         ),
-        padding: EdgeInsets.fromLTRB(12, 10 * spacing, 12, 8 * spacing),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Stack(
           children: [
-            _avatar(context, size: nested ? 26 : 30),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Column(
+            // 利用右侧和顶部留白扩大触控区。正文放在上层，链接与图片优先命中。
+            if (showLike)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: _ReadingLike(
+                  comment: comment,
+                  onTap: onLike,
+                  spacing: spacing,
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(12, 10 * spacing, 12, 8 * spacing),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _nameRow(
-                          context,
-                          showMeta: false,
-                          reading: true,
-                          nameStyle: context.tuneText(
-                            AppTextStyle.subheadline,
-                            FontCategory.author,
-                            fontSize: size - .5,
-                            defaultWeight: FontWeight.w500,
-                            color: context.readingInk,
-                          ),
-                        ),
-                      ),
-                      if (onLike != null || comment.likes > 0)
-                        Semantics(
-                          button: true,
-                          label: comment.liked ? '取消赞' : '赞',
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: onLike,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                minHeight: 26,
-                                minWidth: 42,
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  GlyphIcon(
-                                    HoboGlyphs.readingHeart,
-                                    size: 15,
-                                    color: likeColor,
-                                    fill: comment.liked ? 1 : 0,
-                                  ),
-                                  if (comment.likes > 0) ...[
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      formatCountOf(comment.likes),
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: likeColor,
-                                      ),
-                                    ),
-                                  ],
-                                ],
+                  _avatar(context, size: nested ? 26 : 30),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _nameRow(
+                                context,
+                                showMeta: false,
+                                reading: true,
+                                nameStyle: context.tuneText(
+                                  AppTextStyle.subheadline,
+                                  FontCategory.author,
+                                  fontSize: size - .5,
+                                  defaultWeight: FontWeight.w500,
+                                  color: context.readingInk,
+                                ),
                               ),
                             ),
+                            if (showLike)
+                              const SizedBox(
+                                width: _ReadingLike.width - 12,
+                                height: 26,
+                              ),
+                          ],
+                        ),
+                        _content(
+                          context,
+                          reading: true,
+                          bodyStyle: context.tuneText(
+                            AppTextStyle.body,
+                            nested
+                                ? FontCategory.subcomment
+                                : FontCategory.comment,
+                            fontSize: size,
+                            height: 1.4,
+                            color: context.readingInk,
+                            defaultWeight: FontWeight.w400,
                           ),
                         ),
-                    ],
-                  ),
-                  _content(
-                    context,
-                    reading: true,
-                    bodyStyle: context.tuneText(
-                      AppTextStyle.body,
-                      nested ? FontCategory.subcomment : FontCategory.comment,
-                      fontSize: size,
-                      height: 1.4,
-                      color: context.readingInk,
-                      defaultWeight: FontWeight.w400,
+                        SizedBox(height: 4 * spacing),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                meta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: context.readingMeta,
+                                ),
+                              ),
+                            ),
+                            if (onReply != null)
+                              Text(
+                                '回复',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: context.readingLink,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ),
-                  SizedBox(height: 4 * spacing),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          meta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: context.readingMeta,
-                          ),
-                        ),
-                      ),
-                      if (onReply != null)
-                        Text(
-                          '回复',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: context.readingLink,
-                          ),
-                        ),
-                    ],
                   ),
                 ],
               ),
@@ -566,12 +548,14 @@ class CommentTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Text(
             repliesUnavailable ? '$total 条回复不可见' : '查看全部 $total 条回复',
-            style: AppTextStyle.caption1.of(context).copyWith(
-              fontSize: 11,
-              height: 1.35,
-              fontWeight: FontWeight.w400,
-              color: context.readingMeta,
-            ),
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(
+                  fontSize: 11,
+                  height: 1.35,
+                  fontWeight: FontWeight.w400,
+                  color: context.readingMeta,
+                ),
           ),
         ),
       ),
@@ -617,6 +601,73 @@ class CommentTile extends StatelessWidget {
       if (comment.region.isNotEmpty) '来自 ${comment.region}',
     ];
     return parts.where((part) => part.isNotEmpty).join(' · ');
+  }
+}
+
+/// 红心和赞数共用一个触控区，图标仍与昵称行对齐。
+class _ReadingLike extends StatelessWidget {
+  const _ReadingLike({
+    required this.comment,
+    required this.onTap,
+    required this.spacing,
+  });
+
+  static const width = 72.0;
+  final Comment comment;
+  final VoidCallback? onTap;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = comment.liked
+        ? context.colorScheme.error
+        : context.readingMeta;
+    return Semantics(
+      key: ValueKey('comment-like-${comment.id}'),
+      button: true,
+      enabled: onTap != null,
+      label: comment.liked ? '取消赞' : '赞',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: width,
+          height: 48,
+          child: Padding(
+            padding: EdgeInsets.only(top: 10 * spacing, right: 12),
+            child: Align(
+              alignment: Alignment.topRight,
+              child: SizedBox(
+                height: 26,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GlyphIcon(
+                      HoboGlyphs.readingHeart,
+                      size: 15,
+                      color: color,
+                      fill: comment.liked ? 1 : 0,
+                    ),
+                    if (comment.likes > 0) ...[
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            formatCountOf(comment.likes),
+                            style: TextStyle(fontSize: 11, color: color),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

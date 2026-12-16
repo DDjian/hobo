@@ -7,9 +7,11 @@ import '../../data/font_scale.dart';
 import '../../data/settings.dart';
 import '../font_tuning.dart';
 import '../widgets/app_icon.dart';
-import '../widgets/capsule.dart';
 import '../widgets/common.dart';
+import '../widgets/panel_selector.dart';
+import '../widgets/reading_style.dart';
 import '../widgets/remote_image.dart';
+import '../widgets/status_card.dart' show FeedMetrics;
 
 /// 字体与字号：整体缩放 + 博主名 / 正文 / 转发 / 评论 / 楼中楼 分类微调，附实时预览。
 ///
@@ -27,7 +29,9 @@ class FontSettingsPage extends StatelessWidget {
         isDefaultFontTuning(settings.fontTuning) &&
         (settings.fontScale - 1.0).abs() < 0.001;
 
+    final compact = context.compactPanel;
     return HoboPage(
+      compact: compact,
       title: '字体与字号',
       leading: const HoboBackButton(),
       actions: [
@@ -42,9 +46,9 @@ class FontSettingsPage extends StatelessWidget {
       ],
       body: ListView(
         padding: EdgeInsets.fromLTRB(
-          16,
-          pageTopInset(context),
-          16,
+          compact ? 8 : 16,
+          compact ? 0 : pageTopInset(context),
+          compact ? 8 : 16,
           MediaQuery.paddingOf(context).bottom + 24,
         ),
         children: [
@@ -52,7 +56,9 @@ class FontSettingsPage extends StatelessWidget {
           _FontPreview(iconShape: settings.iconShape),
           const _SectionTitle('整体字号'),
           HoboCard(
-            padding: const EdgeInsets.all(14),
+            fill: compact ? context.paper : null,
+            radius: compact ? 8 : hoboCardRadius,
+            padding: EdgeInsets.all(compact ? 10 : 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -60,9 +66,9 @@ class FontSettingsPage extends StatelessWidget {
                   children: [
                     Text(
                       '全局缩放',
-                      style: AppTextStyle.subheadline.of(context).copyWith(
-                        color: scheme.onSurface,
-                      ),
+                      style: AppTextStyle.subheadline
+                          .of(context)
+                          .copyWith(color: scheme.onSurface),
                     ),
                     const Spacer(),
                     if (scalePercent != 100) ...[
@@ -80,10 +86,12 @@ class FontSettingsPage extends StatelessWidget {
                           ),
                           child: Text(
                             '重置 100%',
-                            style: AppTextStyle.caption2.of(context).copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: AppTextStyle.caption2
+                                .of(context)
+                                .copyWith(
+                                  color: scheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                           ),
                         ),
                       ),
@@ -127,9 +135,9 @@ class FontSettingsPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 2, 4, 0),
             child: Text(
               '分类字号与全局缩放相乘生效；字重选「默认」时沿用各处原有设计。',
-              style: AppTextStyle.caption1.of(context).copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
         ],
@@ -145,13 +153,21 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = context.compactPanel;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+      padding: compact
+          ? const EdgeInsets.fromLTRB(10, 12, 4, 5)
+          : const EdgeInsets.fromLTRB(4, 14, 4, 8),
       child: Text(
         title,
         style: AppTextStyle.footnote
             .of(context, emphasized: true)
-            .copyWith(color: context.colorScheme.onSurfaceVariant),
+            .copyWith(
+              color: compact
+                  ? context.readingLink
+                  : context.colorScheme.onSurfaceVariant,
+              fontSize: compact ? 12 : null,
+            ),
       ),
     );
   }
@@ -166,9 +182,12 @@ class _CategoryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
     final scheme = context.colorScheme;
+    final compact = context.compactPanel;
     final tuning = settings.tuningOf(category);
     return HoboCard(
-      padding: const EdgeInsets.all(14),
+      fill: compact ? context.paper : null,
+      radius: compact ? 8 : hoboCardRadius,
+      padding: EdgeInsets.all(compact ? 10 : 14),
       child: SurfaceScope(
         level: SurfaceLevel.card,
         child: Column(
@@ -184,14 +203,17 @@ class _CategoryCard extends StatelessWidget {
                         category.label,
                         style: AppTextStyle.body
                             .of(context, emphasized: true)
-                            .copyWith(color: scheme.onSurface),
+                            .copyWith(
+                              fontSize: compact ? 14 : null,
+                              color: scheme.onSurface,
+                            ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         category.hint,
-                        style: AppTextStyle.caption1.of(context).copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -200,15 +222,13 @@ class _CategoryCard extends StatelessWidget {
                 _ScaleStepper(
                   label: category.label,
                   value: tuning.scale,
-                  onStep: (steps) => settings.adjustFontTuning(
-                    category,
-                    scaleSteps: steps,
-                  ),
+                  onStep: (steps) =>
+                      settings.adjustFontTuning(category, scaleSteps: steps),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            HoboCapsule<FontWeightChoice>(
+            PanelSelector<FontWeightChoice>(
               value: tuning.weight,
               onChanged: (choice) =>
                   settings.adjustFontTuning(category, weight: choice),
@@ -306,10 +326,12 @@ class _StepButton extends StatelessWidget {
           child: Center(
             child: Text(
               label,
-              style: AppTextStyle.headline.of(context).copyWith(
-                color: enabled ? scheme.onSurface : scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
+              style: AppTextStyle.headline
+                  .of(context)
+                  .copyWith(
+                    color: enabled ? scheme.onSurface : scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
             ),
           ),
         ),
@@ -334,18 +356,31 @@ class _FontPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    final compact = context.compactPanel;
+    final settings = context.watch<Settings>();
+    final reading = settings.readingFeed;
+    final density = settings.feedDensity;
     final authorStyle = context.tuneText(
       AppTextStyle.subheadline,
       FontCategory.author,
       emphasized: true,
-      fontSize: 15,
+      fontSize: reading ? density.fontSize - 2.5 : 15,
+      defaultWeight: reading ? FontWeight.w500 : null,
       color: scheme.onSurface,
     );
     final bodyStyle = context.tuneText(
       AppTextStyle.body,
       FontCategory.body,
-      fontSize: 16,
-      height: 1.42,
+      fontSize: reading
+          ? density.fontSize - 1.5
+          : settings.denseFeed
+          ? density.fontSize
+          : 16,
+      height: reading
+          ? density.lineHeight + .06
+          : settings.denseFeed
+          ? density.lineHeight
+          : 1.42,
       color: scheme.onSurface,
     );
     final retweetAuthorStyle = context.tuneText(
@@ -357,24 +392,25 @@ class _FontPreview extends StatelessWidget {
     final retweetStyle = context.tuneText(
       AppTextStyle.body,
       FontCategory.retweet,
-      fontSize: 14,
-      height: 1.4,
+      fontSize: reading ? density.fontSize - 1.75 : 14,
+      height: reading ? density.lineHeight + .06 : 1.4,
       color: scheme.onSurfaceVariant,
     );
     final commentStyle = context.tuneText(
       AppTextStyle.subheadline,
       FontCategory.comment,
-      fontSize: 15,
-      height: 1.45,
+      fontSize: context.readingDetail ? density.commentSize : 15,
+      height: 1.4,
       color: scheme.onSurface,
     );
-    final metaStyle = AppTextStyle.caption1.of(context).copyWith(
-      fontSize: 12,
-      color: scheme.onSurfaceVariant,
-    );
+    final metaStyle = AppTextStyle.caption1
+        .of(context)
+        .copyWith(fontSize: 12, color: scheme.onSurfaceVariant);
 
     return HoboCard(
-      padding: const EdgeInsets.all(14),
+      fill: compact ? context.paper : null,
+      radius: compact ? 8 : hoboCardRadius,
+      padding: EdgeInsets.all(compact ? 10 : 14),
       child: SurfaceScope(
         level: SurfaceLevel.card,
         child: Column(
@@ -398,15 +434,19 @@ class _FontPreview extends StatelessWidget {
                               style: authorStyle,
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          const VerifiedBadge(),
-                          const SizedBox(width: 4),
-                          const MemberBadge(svip: true),
+                          if (!settings.hideVerified) ...[
+                            const SizedBox(width: 4),
+                            const VerifiedBadge(),
+                          ],
+                          if (!settings.hideMembership) ...[
+                            const SizedBox(width: 4),
+                            const MemberBadge(svip: true),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '刚刚 · 10:24 · seebo 客户端',
+                        settings.timeOnly ? '刚刚' : '刚刚 · seebo 客户端',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: metaStyle,
@@ -433,10 +473,17 @@ class _FontPreview extends StatelessWidget {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
-              decoration: ShapeDecoration(
-                color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
-                shape: AppShape.all(AppCorner.md),
-              ),
+              decoration: reading
+                  ? BoxDecoration(
+                      color: context.insetPaper,
+                      border: Border(
+                        left: BorderSide(color: context.hairline, width: 2),
+                      ),
+                    )
+                  : ShapeDecoration(
+                      color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
+                      shape: AppShape.all(AppCorner.md),
+                    ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -470,22 +517,18 @@ class _FontPreview extends StatelessWidget {
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
-                    decoration: ShapeDecoration(
-                      color: blockLevel.colorOf(scheme),
-                      shape: AppShape.all(AppCorner.md),
-                    ),
+                    decoration: innerContext.readingDetail
+                        ? BoxDecoration(color: context.insetPaper)
+                        : ShapeDecoration(
+                            color: blockLevel.colorOf(scheme),
+                            shape: AppShape.all(AppCorner.md),
+                          ),
                     child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _PreviewSubLine(
-                          name: 'Longquawl',
-                          text: '我们必须知道！现在！',
-                        ),
+                        _PreviewSubLine(name: 'Longquawl', text: '我们必须知道！现在！'),
                         SizedBox(height: 6),
-                        _PreviewSubLine(
-                          name: '深思',
-                          text: '好吧，那个伟大问题的答案...42。',
-                        ),
+                        _PreviewSubLine(name: '深思', text: '好吧，那个伟大问题的答案...42。'),
                       ],
                     ),
                   ),
@@ -508,10 +551,13 @@ class _PreviewSubLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    final size = context.readingDetail
+        ? context.watch<Settings>().feedDensity.commentSize
+        : 14.0;
     final subStyle = context.tuneText(
       AppTextStyle.subheadline,
       FontCategory.subcomment,
-      fontSize: 14,
+      fontSize: size,
       height: 1.42,
       color: scheme.onSurface,
     );
@@ -519,7 +565,7 @@ class _PreviewSubLine extends StatelessWidget {
       AppTextStyle.subheadline,
       FontCategory.author,
       emphasized: true,
-      fontSize: 14,
+      fontSize: size,
       height: 1.42,
       color: scheme.primary,
     );

@@ -144,11 +144,14 @@ class _NearbyCitiesPageState extends State<NearbyCitiesPage> {
     final settings = context.watch<Settings>();
     final cities = _cities.where((c) => c.name.contains(_filter)).toList();
     return HoboPage(
+      compact: context.compactPanel,
       title: '选择城市',
       leading: const HoboBackButton(),
       backgroundColor: context.paper,
       body: Padding(
-        padding: EdgeInsets.only(top: pageTopInset(context)),
+        padding: EdgeInsets.only(
+          top: context.compactPanel ? 0 : pageTopInset(context),
+        ),
         child: Column(
           children: [
             const CityStrip(picker: true),
