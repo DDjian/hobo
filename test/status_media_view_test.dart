@@ -81,6 +81,133 @@ void main() {
     );
   }
 
+  Status album(int count) => Status(
+    id: '15',
+    mid: '15',
+    textHtml: '山间日记',
+    createdAt: '',
+    source: '',
+    media: [for (var i = 0; i < count; i++) StatusMedia.pic(_pic(i))],
+  );
+
+  Widget narrow(Widget child) =>
+      wrapHost(Center(child: SizedBox(width: 360, child: child)));
+
+  testWidgets('首页第九格显示 +6，点按和长按都能拿到完整相册和对应位置', (tester) async {
+    final status = album(15);
+    late List<Pic> opened;
+    late int tapped, held;
+    await tester.pumpWidget(
+      narrow(
+        StatusCard(
+          status: status,
+          onImage: (pics, index) {
+            opened = pics;
+            tapped = index;
+          },
+          onLongPressImage: (pics, index) {
+            expect(pics, hasLength(15));
+            held = index;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final thumbs = find.descendant(
+      of: find.byType(PicGrid),
+      matching: find.byType(Hero),
+    );
+    expect(thumbs, findsNWidgets(9));
+    expect(tester.getCenter(find.text('+6')), tester.getCenter(thumbs.last));
+    await tester.tap(find.text('+6'));
+    expect(tapped, 8);
+    expect(opened, hasLength(15));
+    expect(opened.last.large, _pic(14).large);
+    expect(opened[tapped].heroTag, tester.widget<Hero>(thumbs.last).tag);
+    await tester.longPress(find.text('+6'));
+    expect(held, 8);
+    await tester.tap(thumbs.first);
+    expect(tapped, 0);
+    expect(opened, hasLength(15));
+
+    await tester.pumpWidget(narrow(StatusCard(status: status, detail: true)));
+    await tester.pumpAndSettle();
+    expect(thumbs, findsNWidgets(15));
+    expect(find.text('+6'), findsNothing);
+  });
+
+  testWidgets('九张无角标，十张转发在列表显示 +1，在正文全部展开', (tester) async {
+    await tester.pumpWidget(narrow(StatusCard(status: album(9))));
+    await tester.pumpAndSettle();
+    expect(find.text('+0'), findsNothing);
+    expect(tester.widget<PicGrid>(find.byType(PicGrid)).pics, hasLength(9));
+
+    final repost = Status(
+      id: '16',
+      mid: '16',
+      textHtml: '转发微博',
+      createdAt: '',
+      source: '',
+      retweeted: album(10),
+    );
+    for (final detail in [false, true]) {
+      await tester.pumpWidget(
+        narrow(StatusCard(status: repost, detail: detail)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('+1'), detail ? findsNothing : findsOneWidget);
+      expect(
+        tester.widget<PicGrid>(find.byType(PicGrid)).pics,
+        hasLength(detail ? 10 : 9),
+      );
+    }
+  });
+
+  testWidgets('跨视频累计九张，单格仍有遮罩，后续视频保留，折叠入口按总数显示', (tester) async {
+    final media = [
+      ...album(8).media,
+      StatusMedia.video(_video(0)),
+      StatusMedia.pic(_pic(8)),
+      StatusMedia.pic(_pic(9)),
+      StatusMedia.video(_video(1)),
+      StatusMedia.pic(_pic(10)),
+    ];
+    late int tapped;
+    for (final mode in FeedMediaMode.values) {
+      await tester.pumpWidget(
+        narrow(
+          StatusMediaView(
+            media: media,
+            mode: mode,
+            heroScope: 's:15',
+            onImage: (pics, index) {
+              expect(pics, hasLength(11));
+              expect(pics.last.large, _pic(10).large);
+              tapped = index;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (mode == FeedMediaMode.normal) {
+        expect(
+          tester
+              .widgetList<PicGrid>(find.byType(PicGrid))
+              .map((grid) => grid.pics.length),
+          [8, 1],
+        );
+        expect(find.text('第 2 段'), findsOneWidget);
+        await tester.ensureVisible(find.text('+2'));
+        await tester.tap(find.text('+2'));
+        expect(tapped, 8);
+      } else {
+        expect(find.byType(PicGrid), findsNothing);
+        await tester.tap(find.text('[查看 11 张图片]'));
+        expect(tapped, 0);
+      }
+    }
+  });
+
   testWidgets('9 个视频全部铺出来，角标是 n/9', (tester) async {
     final media = [for (var i = 0; i < 9; i++) StatusMedia.video(_video(i))];
     await tester.pumpWidget(

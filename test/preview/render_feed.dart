@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobo/data/settings.dart';
+import 'package:hobo/ui/pages/image_viewer_page.dart';
 import 'package:hobo/ui/widgets/status_card.dart';
 import 'package:hobo/ui/widgets/weibo_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,11 +50,51 @@ void main() {
       'reading',
       'repost',
       'original',
+      'album',
+      'album-detail',
     ]) {
       if (name == 'repost') {
         await tester.tap(find.byType(WeiboText).at(1));
       } else if (name == 'original') {
         await tester.tap(find.byType(RetweetBlock));
+      } else if (name == 'album') {
+        for (var i = 0; i < 2; i++) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        await tester.dragFrom(const Offset(200, 690), const Offset(0, -1200));
+        await tester.pumpAndSettle();
+        expect(find.text('+6').hitTestable(), findsOneWidget);
+      } else if (name == 'album-detail') {
+        await tester.tap(find.text('+6'));
+        await tester.pumpAndSettle();
+        final viewer = find.byType(ImageViewerPage);
+        expect(tester.widget<ImageViewerPage>(viewer).pics, hasLength(15));
+        final pages = find.descendant(
+          of: viewer,
+          matching: find.byType(PageView),
+        );
+        final controller = tester.widget<PageView>(pages).controller!;
+        expect(controller.page, 8);
+        await tester.drag(pages, const Offset(-300, 0));
+        await tester.pumpAndSettle();
+        expect(controller.page, 9);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find
+              .descendant(
+                of: find.byType(RetweetBlock),
+                matching: find.byType(WeiboText),
+              )
+              .last,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('+6'), findsNothing);
+        expect(
+          tester.widget<PicGrid>(find.byType(PicGrid).first).pics,
+          hasLength(15),
+        );
       } else {
         app.settings
           ..applyFeedMediaMode(

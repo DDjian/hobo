@@ -237,6 +237,7 @@ class StatusCard extends StatelessWidget {
           SizedBox(height: gap ?? 10),
           StatusMediaView(
             mode: mediaMode,
+            detail: detail,
             maxImageHeight: detail ? null : density?.maxImageHeight,
             media: status.media,
             heroScope: status.id.isNotEmpty ? 's:${status.id}' : null,
@@ -561,6 +562,20 @@ class _VisibilityTag extends StatelessWidget {
   }
 }
 
+List<Pic> _tagPics(List<Pic> pics, String? scope) {
+  if (scope == null ||
+      scope.isEmpty ||
+      pics.every((p) => p.heroTag.isNotEmpty)) {
+    return pics;
+  }
+  return [
+    for (var i = 0; i < pics.length; i++)
+      pics[i].heroTag.isNotEmpty
+          ? pics[i]
+          : pics[i].withHeroTag('$scope#$i:${picHeroTag(pics[i])}'),
+  ];
+}
+
 /// 九宫格。单图可限高，两张/四张走两列，其余三列。
 class PicGrid extends StatelessWidget {
   const PicGrid({
@@ -572,6 +587,7 @@ class PicGrid extends StatelessWidget {
     this.heroScope,
     this.maxImageHeight,
     this.maxWidthFactor = 1,
+    this.remaining = 0,
   });
 
   final List<Pic> pics;
@@ -591,17 +607,8 @@ class PicGrid extends StatelessWidget {
   final double maxWidthFactor;
   final double? maxImageHeight;
 
-  List<Pic> get _taggedPics {
-    if (!hero) return pics;
-    final scope = heroScope;
-    if (scope == null || scope.isEmpty) return pics;
-    return [
-      for (var i = 0; i < pics.length; i++)
-        pics[i].heroTag.isNotEmpty
-            ? pics[i]
-            : pics[i].withHeroTag('$scope#$i:${picHeroTag(pics[i])}'),
-    ];
-  }
+  /// 最后一格额外标出的未展示图片数。
+  final int remaining;
 
   int get _columns => pics.length == 1
       ? 1
@@ -613,7 +620,7 @@ class PicGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     if (pics.isEmpty) return const SizedBox.shrink();
     final reading = context.readingFeed;
-    final items = _taggedPics;
+    final items = _tagPics(pics, hero ? heroScope : null);
     final columns = _columns;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -636,6 +643,7 @@ class PicGrid extends StatelessWidget {
             child: SizedBox(
               width: width,
               child: _SinglePic(
+                remaining: remaining,
                 pic: pic,
                 hero: hero,
                 radius: reading
@@ -673,6 +681,10 @@ class PicGrid extends StatelessWidget {
                       Expanded(
                         child: col < slice.length
                             ? _PicTile(
+                                remaining:
+                                    row * columns + col == items.length - 1
+                                    ? remaining
+                                    : 0,
                                 radius: reading
                                     ? 4
                                     : maxImageHeight == null
@@ -716,6 +728,7 @@ class PicGrid extends StatelessWidget {
 class _SinglePic extends StatelessWidget {
   const _SinglePic({
     required this.pic,
+    required this.remaining,
     required this.aspectRatio,
     required this.radius,
     required this.width,
@@ -725,6 +738,7 @@ class _SinglePic extends StatelessWidget {
   });
 
   final Pic pic;
+  final int remaining;
   final double aspectRatio;
   final double radius;
   final double width;
@@ -767,6 +781,7 @@ class _SinglePic extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 image,
+                if (remaining > 0) _MorePictures(remaining),
                 if (pic.isLive)
                   const Positioned(
                     right: 8,
@@ -780,6 +795,31 @@ class _SinglePic extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MorePictures extends StatelessWidget {
+  const _MorePictures(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: const Color(0x66000000),
+    child: Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          '+$count',
+          semanticsLabel: '还有 $count 张图片',
+          style: const TextStyle(
+            color: Color(0xFFFFFFFF),
+            fontSize: 24,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _LiveBadge extends StatelessWidget {
@@ -809,6 +849,7 @@ class _PicTile extends StatelessWidget {
   const _PicTile({
     required this.radius,
     required this.pic,
+    required this.remaining,
     this.hero = true,
     this.width,
     this.onTap,
@@ -817,6 +858,7 @@ class _PicTile extends StatelessWidget {
 
   final double radius;
   final Pic pic;
+  final int remaining;
   final bool hero;
   final double? width;
   final VoidCallback? onTap;
@@ -855,6 +897,7 @@ class _PicTile extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 image,
+                if (remaining > 0) _MorePictures(remaining),
                 if (pic.isLive)
                   const Positioned(
                     right: 6,
@@ -880,6 +923,7 @@ class StatusMediaView extends StatelessWidget {
     super.key,
     required this.media,
     this.mode = FeedMediaMode.normal,
+    this.detail = false,
     this.maxImageHeight,
     this.heroScope,
     this.onImage,
@@ -889,6 +933,7 @@ class StatusMediaView extends StatelessWidget {
 
   final List<StatusMedia> media;
   final FeedMediaMode mode;
+  final bool detail;
   final double? maxImageHeight;
 
   /// Hero 作用域前缀；为空时本块不参与展开动画（避免同屏重图撞 tag）。
@@ -949,6 +994,10 @@ class StatusMediaView extends StatelessWidget {
     }
 
     final blocks = <Widget>[];
+    // 只限制列表中实际构建的缩略图。跨视频分段的图片共用整条微博的看图序列。
+    final gallery = <Pic>[];
+    final total = media.length - videos.length;
+    final visible = detail ? total : math.min(9, total);
     var videoCursor = 0;
     for (var run = 0; run < runs.length; run++) {
       final current = runs[run];
@@ -970,16 +1019,30 @@ class StatusMediaView extends StatelessWidget {
                 ),
         );
       } else {
+        final scope = runs.length == 1
+            ? heroScope
+            : '${heroScope ?? 'm'}#r$run';
+        final start = gallery.length;
+        gallery.addAll(
+          _tagPics([
+            for (final item in current.items) item.pic!,
+          ], hero ? scope : null),
+        );
+        final end = math.min(gallery.length, visible);
+        if (start >= end) continue;
         blocks.add(
           PicGrid(
             maxImageHeight: maxImageHeight,
-            pics: [for (final item in current.items) item.pic!],
-            // 只有一段图时沿用卡片作用域（和以前的多图微博完全一致）；
-            // 混排时每段各加一个后缀，Hero tag 不会互相覆盖。
-            heroScope: runs.length == 1 ? heroScope : '${heroScope ?? 'm'}#r$run',
+            pics: gallery.sublist(start, end),
+            remaining: end == visible ? total - visible : 0,
+            heroScope: scope,
             hero: hero,
-            onOpen: onImage,
-            onLongPress: onLongPressImage,
+            onOpen: onImage == null
+                ? null
+                : (_, index) => onImage!(gallery, start + index),
+            onLongPress: onLongPressImage == null
+                ? null
+                : (_, index) => onLongPressImage!(gallery, start + index),
           ),
         );
       }
@@ -1507,6 +1570,7 @@ class RetweetBlock extends StatelessWidget {
               const SizedBox(height: 6),
               StatusMediaView(
                 mode: mode,
+                detail: detail,
                 maxImageHeight: detail ? null : density?.maxImageHeight,
                 media: status.media,
                 heroScope: heroScope ?? (status.id.isNotEmpty ? 'rt:${status.id}' : null),
