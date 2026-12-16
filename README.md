@@ -1,14 +1,14 @@
 # seebo
 
-[下载 Android 安装包](https://github.com/DDjian/hobo/releases/latest) · [查看本版源码](https://github.com/DDjian/hobo/tree/v1.0.0) · [上游 Hobo](https://github.com/ashshay/hobo)
+[下载 seebo 1.0.1 安卓安装包](https://github.com/DDjian/hobo/releases/download/v1.0.1/seebo-1.0.1.apk) · [更新说明](https://github.com/DDjian/hobo/releases/tag/v1.0.1) · [查看本版源码](https://github.com/DDjian/hobo/tree/v1.0.1) · [上游 Hobo](https://github.com/ashshay/hobo)
 
-seebo 是基于 Hobo 1.19.4 的第三方微博客户端。2026 年 12 月 16 日发布的 1.0.0 版重新设计了信息流、微博正文、评论、导航和发现页。
+seebo 是基于 Hobo 1.19.4 的第三方微博客户端，重新设计了信息流、微博正文、评论、导航和发现页。
 
 - 首页右滑拉出菜单，点头像进入个人主页。向左滑依次进入消息、发现和发现页的子频道。
 - 在「设置 → 信息流与阅读密度」中选择阅读模式、扁平列表或原版卡片。可以折叠图片、隐藏标识、按发布时间排序。
 - 点发现页的搜索框查看搜索历史和两列热词，点右上角的趋势图标查看分类热搜榜。
 
-## 1.0.1 开发版
+## 1.0.1 更新
 
 长图打开时直接按屏宽从顶部显示。热搜结果可横滑切换综合、用户、话题，返回后保留原榜单位置。
 
@@ -16,7 +16,7 @@ seebo 是基于 Hobo 1.19.4 的第三方微博客户端。2026 年 12 月 16 日
 
 ## 安装
 
-打开[发布页](https://github.com/DDjian/hobo/releases/latest)，在 Assets 中下载 `seebo-1.0.0.apk`，在 Android 上点开安装。无需下载 Source code 压缩包。
+在 Android 7.0 或更高版本的设备上[下载并打开 APK](https://github.com/DDjian/hobo/releases/download/v1.0.1/seebo-1.0.1.apk)。已装 seebo 1.0.0 的用户可以直接覆盖更新，无需卸载。也可前往[最新发布页](https://github.com/DDjian/hobo/releases/latest)查看版本和校验文件。
 
 seebo 的包名为 `io.github.ddjian.seebo`，可与 Hobo 和 Hobo 紧凑版同时安装。登录状态和本地数据按应用分开保存。以后可直接安装同签名的 seebo 新版本。
 
