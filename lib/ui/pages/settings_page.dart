@@ -914,7 +914,7 @@ class FeedReadingSection extends StatelessWidget {
           '紧凑导航栏',
           settings.compactNavigation,
           settings.applyCompactNavigation,
-          '手机左侧右滑打开菜单，点头像进主页。关闭后恢复四项悬浮底栏',
+          '首页右滑拉出菜单，点头像进主页。关闭后恢复四项悬浮底栏',
         ),
       ],
     );

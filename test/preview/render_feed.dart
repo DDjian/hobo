@@ -43,19 +43,24 @@ void main() {
     });
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(key: key, child: app));
+    late TestGesture drag;
     for (final name in [
       'flat',
       'collapsed',
       'card',
       'reading',
+      'drawer-pull',
       'drawer',
       'repost',
       'original',
       'album',
       'album-detail',
     ]) {
-      if (name == 'drawer') {
-        await tester.dragFrom(const Offset(28, 360), const Offset(280, 0));
+      if (name == 'drawer-pull') {
+        drag = await tester.startGesture(const Offset(160, 360));
+        await drag.moveBy(const Offset(177, 0));
+      } else if (name == 'drawer') {
+        await drag.up();
       } else if (name == 'repost') {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();

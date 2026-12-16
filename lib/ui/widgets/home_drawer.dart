@@ -1,14 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart'
-    show
-        DefaultMaterialLocalizations,
-        DrawerAlignment,
-        DrawerController,
-        DrawerControllerState,
-        MaterialLocalizations;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -25,65 +17,136 @@ import 'glyphs.dart';
 import 'reading_style.dart';
 import 'remote_image.dart';
 
-/// 仅将抽屉手势和返回栈交给 Flutter，菜单继续使用 Hobo 的主题与控件。
-class HomeDrawer extends StatelessWidget {
+/// 抽屉关闭时只争取向右的横拖，左滑仍交给频道，竖滑仍交给信息流。
+class _DrawerDrag extends HorizontalDragGestureRecognizer {
+  bool closingAllowed = false;
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind kind,
+    double? slop,
+  ) =>
+      (closingAllowed || globalDistanceMoved > 0) &&
+      super.hasSufficientGlobalDistanceToAccept(kind, slop);
+}
+
+class HomeDrawer extends StatefulWidget {
   const HomeDrawer({
     super.key,
-    required this.controller,
+    required this.onHome,
     required this.onSwitchAccount,
     required this.onGroups,
   });
 
-  final GlobalKey<DrawerControllerState> controller;
+  final bool onHome;
   final VoidCallback onSwitchAccount;
   final VoidCallback onGroups;
 
   @override
+  State<HomeDrawer> createState() => HomeDrawerState();
+}
+
+class HomeDrawerState extends State<HomeDrawer>
+    with SingleTickerProviderStateMixin {
+  late final _progress = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  );
+  bool _dragging = false;
+
+  bool get visible => !_progress.isDismissed;
+
+  void open() => _progress.animateTo(1, curve: Curves.easeOutCubic);
+  void close() => _progress.animateBack(0, curve: Curves.easeOutCubic);
+
+  void _settle(double velocity) {
+    if (!_dragging) return;
+    _dragging = false;
+    if (velocity.abs() > 365 ? velocity > 0 : _progress.value >= .5) {
+      open();
+    } else {
+      close();
+    }
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Localizations.override(
-      context: context,
-      delegates: const [_DrawerDelegate()],
-      child: DrawerController(
-        key: controller,
-        alignment: DrawerAlignment.start,
-        dragStartBehavior: DragStartBehavior.down,
-        // 留出系统返回手势的宽度，手指稍靠内也能打开抽屉。
-        edgeDragWidth: MediaQuery.systemGestureInsetsOf(context).left + 44,
-        scrimColor: const Color(0x99000000),
-        child: _Menu(
-          navigationContext: context,
-          close: () => controller.currentState?.close(),
-          onSwitchAccount: onSwitchAccount,
-          onGroups: onGroups,
+    final width = math.min(360.0, MediaQuery.sizeOf(context).width * .75);
+    final edge = MediaQuery.systemGestureInsetsOf(context).left + 44;
+    return AnimatedBuilder(
+      animation: _progress,
+      child: _Menu(
+        width: width,
+        navigationContext: context,
+        close: close,
+        onSwitchAccount: widget.onSwitchAccount,
+        onGroups: widget.onGroups,
+      ),
+      builder: (context, menu) => Align(
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          width: visible || widget.onHome ? double.infinity : edge,
+          height: double.infinity,
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            excludeFromSemantics: true,
+            gestures: {
+              _DrawerDrag: GestureRecognizerFactoryWithHandlers<_DrawerDrag>(
+                _DrawerDrag.new,
+                (drag) {
+                  drag
+                    ..closingAllowed = visible
+                    ..onlyAcceptDragOnThreshold = true
+                    ..dragStartBehavior = DragStartBehavior.down
+                    ..onStart = (_) {
+                      _dragging = true;
+                      _progress.stop();
+                    }
+                    ..onUpdate = (details) {
+                      _progress.value += details.delta.dx / width;
+                    }
+                    ..onEnd = (details) {
+                      _settle(details.primaryVelocity ?? 0);
+                    }
+                    ..onCancel = () => _settle(0);
+                },
+              ),
+            },
+            child: !visible
+                ? const SizedBox.expand()
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ModalBarrier(
+                        onDismiss: close,
+                        semanticsLabel: '关闭菜单',
+                        color: Color.fromRGBO(0, 0, 0, .6 * _progress.value),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionalTranslation(
+                          translation: Offset(_progress.value - 1, 0),
+                          child: RepaintBoundary(child: menu),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _DrawerStrings extends DefaultMaterialLocalizations {
-  const _DrawerStrings();
-
-  @override
-  String get modalBarrierDismissLabel => '关闭菜单';
-}
-
-class _DrawerDelegate extends LocalizationsDelegate<MaterialLocalizations> {
-  const _DrawerDelegate();
-
-  @override
-  bool isSupported(Locale locale) => true;
-
-  @override
-  Future<MaterialLocalizations> load(Locale locale) =>
-      SynchronousFuture(const _DrawerStrings());
-
-  @override
-  bool shouldReload(_DrawerDelegate old) => false;
-}
-
 class _Menu extends StatelessWidget {
   const _Menu({
+    required this.width,
     required this.navigationContext,
     required this.close,
     required this.onSwitchAccount,
@@ -92,6 +155,7 @@ class _Menu extends StatelessWidget {
 
   // 菜单关闭后会卸载，后续弹窗、扫码回调使用外层仍挂载的上下文。
   final BuildContext navigationContext;
+  final double width;
   final VoidCallback close;
   final VoidCallback onSwitchAccount;
   final VoidCallback onGroups;
@@ -151,7 +215,6 @@ class _Menu extends StatelessWidget {
         ('关于 Hobo', () => openAbout(navigationContext)),
       ],
     );
-    final width = math.min(360.0, MediaQuery.sizeOf(context).width * .75);
 
     Widget accountHeader(double height) {
       final avatarSize = (height * .46).clamp(42.0, 56.0);

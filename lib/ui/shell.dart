@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart' show DrawerControllerState;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -34,7 +33,7 @@ class HoboShell extends StatefulWidget {
 class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
   // 页面顺序固定，切换导航样式时保持消息、发现各自的选中状态和滚动位置。
   int _index = 0;
-  final _drawer = GlobalKey<DrawerControllerState>();
+  final _drawer = GlobalKey<HomeDrawerState>();
 
   /// 平板双栏右侧那半边的状态：跨栏切换不丢，返回键也先落到它身上。
   final DetailPaneController _detailPane = DetailPaneController();
@@ -294,7 +293,7 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (ModalRoute.of(context)?.willHandlePopInternally == true) {
+        if (_drawer.currentState?.visible == true) {
           _drawer.currentState?.close();
           return;
         }
@@ -366,7 +365,8 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
             ),
             if (drawer)
               HomeDrawer(
-                controller: _drawer,
+                key: _drawer,
+                onHome: _index == 0,
                 onSwitchAccount: _quickSwitchAccount,
                 onGroups: () {
                   _onDockSelected(0);
