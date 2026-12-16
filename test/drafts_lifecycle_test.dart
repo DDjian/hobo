@@ -69,6 +69,9 @@ void main() {
       store.removeDraft(0);
       expect(store.drafts().length, 1);
 
+      // 前一次删除的孤图清理也在写队列中，先等它完成，避免误删下一步刚写的图。
+      await store.flushWrites();
+
       // 保存一条纯图片草稿。
       final savedPaths = await store.persistDraftImages([
         (bytes: [1, 2, 3, 4], sourcePath: null, mime: 'image/png'),

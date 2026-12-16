@@ -3,13 +3,15 @@
 // 跑法：
 //   flutter test test/comment_pics_render_test.dart
 //
-// 数据来自 build/hotflow-*.json（由 tool/check_comment_pics.dart 同一套抓取脚本落盘）。
+// 有 build/hotflow-*.json 时用抓取结果，干净检出使用仓库中的真实样本。
 // 这里不联网：只验证「解析 → PicGrid 拿到的 URL」这一段，图片本身由 RemoteImage 负责。
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobo/data/models.dart';
+
+import 'fixtures/hotflow_image.dart';
 
 void main() {
   test('真实 hotflow 数据里的图片评论解析出可加载的地址', () {
@@ -18,11 +20,12 @@ void main() {
         .whereType<File>()
         .where((f) => f.path.contains('hotflow-') && f.path.endsWith('.json'))
         .toList();
-    expect(files, isNotEmpty, reason: '先跑 tool/check_comment_pics.dart 抓数据');
-
+    final samples = files.isEmpty
+        ? ['{"data":{"data":[$imageComment]}}']
+        : files.map((file) => file.readAsStringSync());
     var withPics = 0;
-    for (final file in files) {
-      final decoded = jsonDecode(file.readAsStringSync());
+    for (final sample in samples) {
+      final decoded = jsonDecode(sample);
       final data = (decoded as Map)['data'];
       final list = data is Map ? data['data'] : null;
       if (list is! List) continue;
