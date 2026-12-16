@@ -709,6 +709,42 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('正文补查为空后显示不可见，手动重查成功后恢复预览', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 920);
+    final dir = Directory.systemTemp.createTempSync('seebo-replies-');
+    final app = (await tester.runAsync(() => previewApp(dir)))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(WeiboText).at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('查看全部 1 条回复'), findsNothing);
+    expect(find.text('1 条回复不可见'), findsOneWidget);
+    expect(find.text('3 条回复不可见'), findsOneWidget);
+    expect(find.textContaining('周末见，记得带水', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('1 条回复不可见'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部回复'), findsOneWidget);
+    expect(find.text('1 条回复不可见'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3 条回复不可见'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('记得带备用电池', findRichText: true), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('3 条回复不可见'), findsNothing);
+    expect(find.text('查看全部 3 条回复'), findsOneWidget);
+    expect(find.text('1 条回复不可见'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('阅读模式下评论和引用分别打开两层正文，滚动收起写评论栏并逐层恢复位置', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(368, 750);

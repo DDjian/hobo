@@ -375,7 +375,32 @@ void main() {
       });
     }
 
-    testWidgets('只有计数、没有预览数据时退回「查看全部」横条', (tester) async {
+    for (final style in CommentStyle.values) {
+      testWidgets('$style 补查为空显示灰色小字，点按仍可重试', (tester) async {
+        var taps = 0;
+        await tester.pumpWidget(
+          _host(
+            CommentTile(
+              comment: const Comment(id: 'hidden', textHtml: '测试', replyCount: 4),
+              style: style,
+              repliesUnavailable: true,
+              onOpenReplies: () => taps++,
+            ),
+          ),
+        );
+        final hint = find.text('4 条回复不可见');
+        expect(hint, findsOneWidget);
+        expect(find.text('查看全部 4 条回复'), findsNothing);
+        final text = tester.widget<Text>(hint);
+        expect(text.style?.fontSize, 11);
+        expect(text.style?.fontWeight, FontWeight.w400);
+        expect(text.style?.color, const Color(0xFF777C81));
+        await tester.tap(hint);
+        expect(taps, 1);
+      });
+    }
+
+    testWidgets('只有计数、尚未查询时保留小号的查看入口', (tester) async {
       await tester.pumpWidget(
         _host(
           CommentTile(
@@ -392,7 +417,7 @@ void main() {
       );
       await tester.pump();
 
-      // 预览还没拉到：只剩横条，不会凭空多出几行。
+      // 未补查时不能提前判定不可见。
       expect(find.text('查看全部 4 条回复'), findsOneWidget);
       expect(find.textContaining('楼中楼'), findsNothing);
     });

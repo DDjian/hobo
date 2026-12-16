@@ -19,12 +19,14 @@ class RepliesPage extends StatefulWidget {
     required this.mid,
     required this.comment,
     this.authorId = '',
+    this.onFirstPage,
   });
 
   final String statusId;
   final String mid;
   final Comment comment;
   final String authorId;
+  final ValueChanged<CommentPage>? onFirstPage;
 
   @override
   State<RepliesPage> createState() => _RepliesPageState();
@@ -66,8 +68,10 @@ class _RepliesPageState extends State<RepliesPage> {
         uid: widget.authorId,
         maxId: more ? prevMax : null,
         maxIdType: _maxIdType,
+        force: !more && widget.onFirstPage != null,
       );
       if (!mounted) return;
+      if (!more) widget.onFirstPage?.call(page);
       var added = page.items.length;
       setState(() {
         if (more) {
@@ -203,9 +207,13 @@ class _RepliesPageState extends State<RepliesPage> {
                 padding: const EdgeInsets.symmetric(vertical: 24),
                 child: Center(
                   child: Text(
-                    _error ?? '还没有回复',
-                    style: AppTextStyle.footnote.of(context).copyWith(
-                      color: context.colorScheme.onSurfaceVariant,
+                    _error ??
+                        (total > 0 && _maxId.isEmpty && widget.comment.replies.isEmpty
+                            ? '$total 条回复不可见'
+                            : '还没有回复'),
+                    style: AppTextStyle.caption1.of(context).copyWith(
+                      fontSize: 11,
+                      color: context.readingMeta,
                     ),
                   ),
                 ),

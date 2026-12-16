@@ -373,6 +373,24 @@ class _PreviewRepo extends Repo {
     int maxIdType = 0,
     bool force = false,
   }) async {
+    // 两种只有计数的评论：始终为空，或点开重试后有可见内容。
+    if (cid.endsWith('-2') || (cid.endsWith('-3') && !force)) {
+      return const CommentPage([], '', 0);
+    }
+    if (cid.endsWith('-3')) {
+      return const CommentPage(
+        [
+          Comment(
+            id: 'recovered',
+            user: User(id: 'u8', name: '小满'),
+            textHtml: '记得带备用电池。',
+          ),
+        ],
+        '',
+        0,
+        3,
+      );
+    }
     final id = cid.substring(1).split('-').first;
     final page = await comments(id, mid: id);
     return CommentPage(page.items.first.replies, '', 0);
@@ -423,6 +441,7 @@ class _PreviewRepo extends Repo {
           createdAt: '${i + 7}分钟前',
           region: '江苏',
           likes: 9 - i,
+          replyCount: i == 0 ? 1 : (i == 1 ? 3 : 0),
         ),
     ],
     '',

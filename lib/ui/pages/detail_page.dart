@@ -138,7 +138,9 @@ class _DetailPageState extends State<DetailPage> {
           _dryMore = 0;
           // 整表换了（切排序 / 发完评论重拉），预览缓存跟着一起清，
           // 否则同一批评论再回来时不会补拉楼中楼。
+          _previewGeneration++;
           _previewFilled.clear();
+          _unavailableReplies.clear();
           _comments
             ..clear()
             ..addAll(
@@ -170,7 +172,7 @@ class _DetailPageState extends State<DetailPage> {
       });
       // 这一页里「有回复数、但列表没带楼中楼预览」的评论，补一次预览：
       // 热门榜与按时间流都会有部分评论未内联前几条，补上后卡片 / 融合两种样式都能直接看到。
-      unawaited(_fillReplyPreviews(page.items, request));
+      unawaited(_fillReplyPreviews(page.items, _previewGeneration));
     } on Object catch (e) {
       if (!mounted || request != _commentsRequest) return;
       if (!more) setState(() => _error = e.toString());
@@ -187,44 +189,53 @@ class _DetailPageState extends State<DetailPage> {
   /// 这一页里还没带楼中楼预览的评论（`回复数 > 0` 且 `replies` 为空），
   /// 逐条补一次首屏回复；一次最多补 [maxPreviewFills] 条，别把评论列表打成爬虫。
   static const maxPreviewFills = 6;
-  final Set<String> _previewFilled = {};
 
-  Future<void> _fillReplyPreviews(List<Comment> page, int request) async {
+  // 追加下一页不应中断上一页的预览。只有整表替换时才作废旧结果。
+  int _previewGeneration = 0;
+  final Set<String> _previewFilled = {};
+  final Set<String> _unavailableReplies = {};
+
+  Future<void> _fillReplyPreviews(List<Comment> page, int generation) async {
     final repo = context.read<Repo>();
     final authorUid = _status?.user?.id ?? '';
-    final targets = <Comment>[];
+    var count = 0;
     for (final comment in page) {
-      if (targets.length >= maxPreviewFills) break;
+      if (!mounted || generation != _previewGeneration) return;
+      if (count >= maxPreviewFills) break;
       if (comment.replyCount <= 0 || comment.replies.isNotEmpty) continue;
-      if (comment.id.isEmpty || _previewFilled.contains(comment.id)) continue;
-      _previewFilled.add(comment.id);
-      targets.add(comment);
-    }
-    if (targets.isEmpty) return;
-    var dirty = false;
-    for (final target in targets) {
-      if (!mounted || request != _commentsRequest) return;
+      if (comment.id.isEmpty || !_previewFilled.add(comment.id)) continue;
+      count++;
       try {
-        final replies = await repo.commentReplies(target.id, uid: authorUid);
-        if (!mounted || request != _commentsRequest) return;
-        final preview = replies.items.take(3).toList();
-        if (preview.isEmpty) continue;
-        final index = _comments.indexWhere((c) => c.id == target.id);
-        if (index < 0) continue;
-        final current = _comments[index];
-        final nextTotal = replies.nextPage > current.replyCount
-            ? replies.nextPage
-            : current.replyCount;
-        _comments[index] = current.copyWith(
-          replies: preview,
-          replyCount: nextTotal,
-        );
-        dirty = true;
+        final replies = await repo.commentReplies(comment.id, uid: authorUid);
+        _applyPreview(comment.id, replies, generation);
       } on Object {
-        // 单条预览失败不影响其它评论，也不弹提示：点进楼中楼还能看全。
+        // 明确抛出的请求错误不判断为不可见，仍可点按查看。
       }
     }
-    if (dirty && mounted && request == _commentsRequest) setState(() {});
+  }
+
+  void _applyPreview(String id, CommentPage replies, int generation) {
+    if (!mounted || generation != _previewGeneration) return;
+    final index = _comments.indexWhere((c) => c.id == id);
+    if (index < 0) return;
+    final current = _comments[index];
+    // 后到的空响应不能覆盖用户刚点开看到的回复。
+    if (current.replies.isNotEmpty) return;
+    if (replies.items.isEmpty) {
+      if (replies.maxId.isEmpty && !_unavailableReplies.contains(id)) {
+        setState(() => _unavailableReplies.add(id));
+      }
+      return;
+    }
+    setState(() {
+      _unavailableReplies.remove(id);
+      _comments[index] = current.copyWith(
+        replies: replies.items.take(3).toList(),
+        replyCount: replies.nextPage > current.replyCount
+            ? replies.nextPage
+            : current.replyCount,
+      );
+    });
   }
 
   void _switchSort(CommentSort sort) {
@@ -587,7 +598,9 @@ class _DetailPageState extends State<DetailPage> {
                 itemCount: _comments.length,
                 itemBuilder: (context, i) {
                   final comment = _comments[i];
+                  final generation = _previewGeneration;
                   return CommentTile(
+                    repliesUnavailable: _unavailableReplies.contains(comment.id),
                     key: ValueKey(comment.id.isEmpty ? 'c$i' : comment.id),
                     comment: comment,
                     floor: i + 1,
@@ -615,6 +628,9 @@ class _DetailPageState extends State<DetailPage> {
                       mid: status.mid,
                       comment: comment,
                       authorId: status.user?.id ?? '',
+                      onFirstPage: comment.replies.isEmpty
+                          ? (page) => _applyPreview(comment.id, page, generation)
+                          : null,
                     ),
                   );
                 },

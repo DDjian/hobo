@@ -294,6 +294,7 @@ void openReplies(
   required String mid,
   required Comment comment,
   String authorId = '',
+  ValueChanged<CommentPage>? onFirstPage,
 }) {
   openDetail(
     context,
@@ -302,6 +303,7 @@ void openReplies(
       mid: mid,
       comment: comment,
       authorId: authorId,
+      onFirstPage: onFirstPage,
     ),
     selection: comment.id,
   );

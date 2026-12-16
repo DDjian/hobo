@@ -33,6 +33,7 @@ class CommentTile extends StatelessWidget {
     this.onOpenImage,
     this.onLongPressImage,
     this.onOpenReplies,
+    this.repliesUnavailable = false,
     this.onLongPress,
     this.nested = false,
     this.showReplies = true,
@@ -57,6 +58,9 @@ class CommentTile extends StatelessWidget {
   final void Function(List<Pic> pics, int index)? onOpenImage;
   final void Function(List<Pic> pics, int index)? onLongPressImage;
   final VoidCallback? onOpenReplies;
+
+  /// 有计数且补查楼中楼后仍无可展示内容。未查询时保留查看入口。
+  final bool repliesUnavailable;
   final VoidCallback? onLongPress;
   final bool nested;
 
@@ -343,7 +347,6 @@ class CommentTile extends StatelessWidget {
                       (replyTotal > 0 || comment.replies.isNotEmpty)) ...[
                     SizedBox(height: 8 * spacing),
                     // 与卡片样式同一份楼中楼预览：最多三行回复 +「查看全部 N 条回复」。
-                    // 只拉到计数、还没拉到预览时，退回原来那条「查看全部」横条。
                     if (comment.replies.isNotEmpty)
                       _ReplyBlock(
                         replies: comment.replies,
@@ -353,11 +356,7 @@ class CommentTile extends StatelessWidget {
                         level: SurfaceLevel.page,
                       )
                     else if (onOpenReplies != null)
-                      _RepliesBar(
-                        total: replyTotal,
-                        onPressed: onOpenReplies,
-                        level: SurfaceLevel.page,
-                      ),
+                      _replyHint(context),
                   ],
                 ],
               ),
@@ -547,11 +546,35 @@ class CommentTile extends StatelessWidget {
             !nested &&
             comment.replyCount > 0 &&
             onOpenReplies != null) ...[
-          // 只有计数、预览还没拉到时，两种样式给同一个入口，不会一种有、一种没有。
-          const SizedBox(height: 8),
-          _RepliesBar(total: comment.replyCount, onPressed: onOpenReplies),
+          SizedBox(height: reading ? 3 : 6),
+          _replyHint(context),
         ],
       ],
+    );
+  }
+
+  // 补查为空也可能是暂时的网络故障，保留点按重新查看的能力。
+  Widget _replyHint(BuildContext context) {
+    final total = comment.replyCount;
+    return Semantics(
+      button: true,
+      hint: repliesUnavailable ? '重新查看回复' : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onOpenReplies,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(
+            repliesUnavailable ? '$total 条回复不可见' : '查看全部 $total 条回复',
+            style: AppTextStyle.caption1.of(context).copyWith(
+              fontSize: 11,
+              height: 1.35,
+              fontWeight: FontWeight.w400,
+              color: context.readingMeta,
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1019,52 +1042,6 @@ class _MergedLikeButton extends StatelessWidget {
                   child: AnimatedGlyph(glyph: HoboGlyphs.like, filled: liked),
                 ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 融合样式的楼中楼入口：一条铺满的圆角横条，取代卡片里的预览块。
-/// 「查看全部 N 条回复」入口：和展开后的楼中楼块**是同一张卡**——
-/// 同底色、同描边、同圆角。这样预览数据没回来时看到的这一条，与拉到数据后
-/// 展开的块是同一个面，不会出现「展开后底色不见了」。
-class _RepliesBar extends StatelessWidget {
-  const _RepliesBar({
-    required this.total,
-    this.onPressed,
-    this.level = SurfaceLevel.card,
-  });
-
-  final int total;
-  final VoidCallback? onPressed;
-
-  /// 与 [_ReplyBlock] 同义：这一条铺在什么底色之上。
-  final SurfaceLevel level;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.colorScheme;
-    final fill = neutralBlockFill(scheme, behind: level.colorOf(scheme));
-    final shape = replyCardShape(scheme);
-    return SizedBox(
-      width: double.infinity,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(color: fill, shape: shape),
-        child: PressSurface(
-          fill: fill,
-          shape: shape,
-          onPressed: onPressed,
-          childFills: true,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            child: Text(
-              '查看全部 $total 条回复',
-              style: AppTextStyle.footnote
-                  .of(context, emphasized: true)
-                  .copyWith(color: scheme.primary),
-            ),
           ),
         ),
       ),
