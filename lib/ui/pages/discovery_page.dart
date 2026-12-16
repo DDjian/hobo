@@ -7,11 +7,13 @@ import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../routes.dart';
+import '../widgets/city_strip.dart';
 import '../widgets/common.dart';
 import '../widgets/feed_list.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/pager.dart';
 import '../widgets/reading_style.dart';
+import '../widgets/reading_tabs.dart';
 import '../widgets/refresh.dart';
 import 'hot_search_page.dart';
 
@@ -52,37 +54,7 @@ class DiscoveryPage extends StatelessWidget {
                     Expanded(
                       child: GestureDetector(
                         onTap: () => openSearch(context),
-                        child: Container(
-                          height: 34,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: context.insetPaper,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            children: [
-                              GlyphIcon(
-                                Glyphs.search,
-                                size: 17,
-                                color: context.readingMeta,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  '搜索微博、用户、话题',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyle.body
-                                      .of(context)
-                                      .copyWith(
-                                        fontSize: 14,
-                                        color: context.readingMeta,
-                                      ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        child: const ReadingSearchBox(),
                       ),
                     ),
                     if (boards.isNotEmpty)
@@ -280,66 +252,13 @@ class _ChannelsState extends State<_Channels>
     final cityKey = context.select<Settings, Key>(
       (s) => ValueKey((s.nearbyCustom, s.nearbyPlaceLat, s.nearbyPlaceLon)),
     );
-    final accent = context.colorScheme.primary;
     return Column(
       children: [
-        Container(
-          height: 42,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: context.hairline)),
-          ),
-          child: LayoutBuilder(
-            builder: (context, size) => SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < _labels.length; i++)
-                    GestureDetector(
-                      key: _keys[i],
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _select(i),
-                      child: Semantics(
-                        button: true,
-                        selected: i == _index,
-                        child: Container(
-                          alignment: Alignment.center,
-                          constraints: BoxConstraints(
-                            minWidth:
-                                size.maxWidth / _labels.length.clamp(1, 5),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                width: 2.5,
-                                color: i == _index
-                                    ? accent
-                                    : const Color(0x00000000),
-                              ),
-                            ),
-                          ),
-                          child: Text(
-                            _labels[i],
-                            style: AppTextStyle.body
-                                .of(context)
-                                .copyWith(
-                                  fontSize: 14,
-                                  fontWeight: i == _index
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: i == _index
-                                      ? accent
-                                      : context.readingInk,
-                                ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+        ReadingTabs(
+          labels: _labels,
+          index: _index,
+          tabKeys: _keys,
+          onSelected: _select,
         ),
         Expanded(
           child: HoboPager(
@@ -399,29 +318,27 @@ class _DiscoveryFeedState extends State<_DiscoveryFeed> {
     final s = context.watch<Settings>();
     return ColoredBox(
       color: context.readingBackground,
-      child: StatusList(
-        controller: _feed,
-        padding: EdgeInsets.fromLTRB(12, 8, 12, pageBottomInset(context)),
-        refreshInset: 6,
-        newestFirst: s.newestFirst,
-        leading: [
-          if (widget.nearby)
-            HoboRow(
-              title: s.nearbyCustom ? s.nearbyPlaceName : '上海（默认）',
-              leading: const GlyphIcon(HoboGlyphs.location, size: 18),
-              onPressed: () => openNearbyCities(context),
-              showChevron: true,
+      child: Column(
+        children: [
+          if (widget.nearby) const CityStrip(),
+          Expanded(
+            child: StatusList(
+              controller: _feed,
+              padding: EdgeInsets.fromLTRB(12, 8, 12, pageBottomInset(context)),
+              refreshInset: 6,
+              newestFirst: s.newestFirst,
+              onOpenStatus: (status) => openStatus(context, status),
+              onOpenUser: (user) => openUser(context, user),
+              onOpenImage: (pics, index) =>
+                  openImages(context, pics: pics, index: index),
+              onOpenVideo: (videos, index) =>
+                  openVideos(context, videos, index: index),
+              onLink: (url) => handleLink(context, url),
+              onEditHistory: (status) => openStatusEditHistory(context, status),
+              onLongPressStatus: (status) => showStatusActions(context, status),
             ),
+          ),
         ],
-        onOpenStatus: (status) => openStatus(context, status),
-        onOpenUser: (user) => openUser(context, user),
-        onOpenImage: (pics, index) =>
-            openImages(context, pics: pics, index: index),
-        onOpenVideo: (videos, index) =>
-            openVideos(context, videos, index: index),
-        onLink: (url) => handleLink(context, url),
-        onEditHistory: (status) => openStatusEditHistory(context, status),
-        onLongPressStatus: (status) => showStatusActions(context, status),
       ),
     );
   }
@@ -502,13 +419,7 @@ class _BoardListState extends State<_BoardList> {
           compact: true,
           item: items[i],
           showDivider: i < items.length - 1,
-          onPressed: () {
-            if (widget.discover) {
-              openSearch(context, query: items[i].title);
-            } else {
-              Navigator.of(context).pop(items[i].title);
-            }
-          },
+          onPressed: () => openSearch(context, query: items[i].title),
         ),
       ),
     );

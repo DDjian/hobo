@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -19,6 +20,7 @@ import '../widgets/feed_list.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/pager.dart';
 import '../widgets/reading_style.dart';
+import '../widgets/reading_tabs.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/user_list.dart';
 import 'hot_search_page.dart';
@@ -43,7 +45,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
   final FocusNode _focus = FocusNode();
   Timer? _debounce;
 
-  /// 胶囊与三个结果页共用的一条弹簧。
+  /// 点击分类与横滑结果页共用同一个翻页控制器。
   late final HoboPagerController _pager = HoboPagerController(
     vsync: this,
     count: _SearchMode.values.length,
@@ -108,6 +110,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     final mode = _SearchMode.values[index];
     if (_mounted.contains(mode)) return;
     setState(() => _mounted.add(mode));
+    _ensureResults(mode);
   }
 
   void _onInputChanged() {
@@ -173,8 +176,9 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     }
   }
 
-  /// 点「热搜榜」胶囊：开完整榜单，回来时若选了某一条就直接搜它。
+  /// 紧凑榜单自行打开搜索结果。旧版榜单仍返回选中的热词。
   Future<void> _openHotBoard() async {
+    _focus.unfocus();
     final picked = await openHotBoard(context, board: _hotBoard);
     if (!mounted || picked == null || picked.isEmpty) return;
     _submit(picked);
@@ -208,6 +212,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
       _suggestions = const [];
       _followedCandidates = const [];
       _mode = _SearchMode.feed;
+      _loadingTopics = false;
       _mounted
         ..clear()
         ..add(_SearchMode.feed);
@@ -234,20 +239,22 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     setState(() {
       _mode = mode;
       _mounted.add(mode);
-      if (mode == _SearchMode.users && _users == null) {
-        final query = _query;
-        _users = UserListController(
-          (page, {required force}) =>
-              context.read<Repo>().searchUsers(query, page: page, force: force),
-        );
-        _users!.ensureLoaded();
-      }
-      if (mode == _SearchMode.topics &&
-          _topics.isEmpty &&
-          !_loadingTopics) {
-        _loadTopics();
-      }
     });
+    _ensureResults(mode);
+  }
+
+  void _ensureResults(_SearchMode mode) {
+    final query = _query;
+    if (query.isEmpty) return;
+    if (mode == _SearchMode.users && _users == null) {
+      _users = UserListController(
+        (page, {required force}) =>
+            context.read<Repo>().searchUsers(query, page: page, force: force),
+      )..ensureLoaded();
+    }
+    if (mode == _SearchMode.topics && _topics.isEmpty && !_loadingTopics) {
+      _loadTopics();
+    }
   }
 
   Future<void> _loadTopics() async {
@@ -256,14 +263,14 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     setState(() => _loadingTopics = true);
     try {
       final topics = await context.read<Repo>().searchTopics(query);
-      if (mounted) {
+      if (mounted && query == _query) {
         setState(() {
           _topics = topics;
           _loadingTopics = false;
         });
       }
     } on Object catch (e) {
-      if (!mounted) return;
+      if (!mounted || query != _query) return;
       setState(() => _loadingTopics = false);
       showHoboToast(context, e.toString(), level: BannerLevel.error);
     }
@@ -272,15 +279,15 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     // 不要题头：搜索框直接占顶栏这一行，内容紧贴着它往下排。
-    final compact = widget.showBack &&
+    final compact =
+        widget.showBack &&
         !context.usesNavigationRail &&
         context.select<Settings, bool>((s) => s.compactNavigation);
+    if (compact) return _readingPage();
     return PrismScaffold(
-      backgroundColor: compact && _query.isEmpty ? context.paper : null,
       bar: HoboAppBar(
         leading: widget.showBack ? const HoboBackButton() : null,
         title: SearchField(
-          autofocus: compact && widget.initialQuery.isEmpty,
           controller: _input,
           focusNode: _focus,
           hintText: '搜索微博、用户、话题',
@@ -294,63 +301,171 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildBody() {
+  Widget _readingPage() {
+    final style = ReadingSearchBox.style(context);
+    return ColoredBox(
+      color: context.paper,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 48,
+                child: Row(
+                  children: [
+                    const HoboBackButton(),
+                    Expanded(
+                      child: ReadingSearchBox(
+                        trailing: _input.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: '清空搜索',
+                                onPressed: () {
+                                  _input.clear();
+                                  _focus.requestFocus();
+                                },
+                                icon: GlyphIcon(
+                                  Glyphs.clearField,
+                                  size: 17,
+                                  color: context.readingMeta,
+                                ),
+                              ),
+                        child: ListenableBuilder(
+                          listenable: _focus,
+                          builder: (context, field) {
+                            final preview =
+                                _query.isNotEmpty && !_focus.hasFocus;
+                            return Stack(
+                              alignment: Alignment.centerLeft,
+                              children: [
+                                Offstage(offstage: preview, child: field),
+                                if (preview)
+                                  GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: _focus.requestFocus,
+                                    child: SizedBox(
+                                      width: double.infinity,
+                                      child: Text(
+                                        _query,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: style,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                          child: TextField(
+                            controller: _input,
+                            focusNode: _focus,
+                            autofocus: widget.initialQuery.isEmpty,
+                            textInputAction: TextInputAction.search,
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(256),
+                            ],
+                            style: style,
+                            decoration: InputDecoration.collapsed(
+                              hintText: ReadingSearchBox.hint,
+                              hintStyle: style.copyWith(
+                                color: context.readingMeta,
+                              ),
+                            ),
+                            onSubmitted: _submit,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                ),
+              ),
+              Expanded(child: _buildBody(compact: true)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody({bool compact = false}) {
     if (_query.isEmpty) {
-      return _draft.isNotEmpty ? _buildCandidates() : _buildDiscover();
+      return _draft.isNotEmpty
+          ? _buildCandidates(compact)
+          : _buildDiscover(compact);
     }
     return Column(
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, pageTopInset(context), 16, 8),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 264),
-              child: HoboCapsule<_SearchMode>(
-                segments: const [
-                  (_SearchMode.feed, '综合'),
-                  (_SearchMode.users, '用户'),
-                  (_SearchMode.topics, '话题'),
-                ],
-                value: _mode,
-                onChanged: _switchMode,
-                pageController: _pager,
+        if (compact)
+          ReadingTabs(
+            labels: const ['综合', '用户', '话题'],
+            index: _mode.index,
+            onSelected: (i) => _switchMode(_SearchMode.values[i]),
+          )
+        else
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, pageTopInset(context), 16, 8),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 264),
+                child: HoboCapsule<_SearchMode>(
+                  segments: const [
+                    (_SearchMode.feed, '综合'),
+                    (_SearchMode.users, '用户'),
+                    (_SearchMode.topics, '话题'),
+                  ],
+                  value: _mode,
+                  onChanged: _switchMode,
+                  pageController: _pager,
+                ),
               ),
             ),
           ),
-        ),
         Expanded(
-          child: HoboPager(
-            controller: _pager,
-            index: _mode.index,
-            onIndexChanged: (index) => _switchMode(_SearchMode.values[index]),
-            onNeedsPage: _mount,
-            children: [
-              for (final mode in _SearchMode.values)
-                _mounted.contains(mode)
-                    ? _resultsFor(mode)
-                    : const SizedBox.shrink(),
-            ],
+          child: ColoredBox(
+            color: compact
+                ? context.readingBackground
+                : const Color(0x00000000),
+            child: HoboPager(
+              yieldAtStart: compact,
+              controller: _pager,
+              index: _mode.index,
+              onIndexChanged: (index) => _switchMode(_SearchMode.values[index]),
+              onNeedsPage: _mount,
+              children: [
+                for (final mode in _SearchMode.values)
+                  _mounted.contains(mode)
+                      ? _resultsFor(mode, compact)
+                      : const SizedBox.shrink(),
+              ],
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _resultsFor(_SearchMode mode) {
+  Widget _resultsFor(_SearchMode mode, bool compact) {
     switch (mode) {
       case _SearchMode.feed:
         final feed = _feed;
         if (feed == null) return const SizedBox.shrink();
         return StatusList(
           controller: feed,
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
+          padding: EdgeInsets.fromLTRB(16, compact ? 8 : 0, 16, 24),
+          refreshInset: compact ? 6 : null,
           dockInset: false,
           emptyTitle: '没有找到「$_query」',
           onOpenStatus: (status) => openStatus(context, status),
           onOpenUser: (user) => openUser(context, user),
           onOpenImage: (pics, index) =>
               openImages(context, pics: pics, index: index),
-          onOpenVideo: (videos, index) => openVideos(context, videos, index: index),
+          onOpenVideo: (videos, index) =>
+              openVideos(context, videos, index: index),
           onLink: (url) => handleLink(context, url),
           onEditHistory: (status) => openStatusEditHistory(context, status),
           onLongPressStatus: (status) => showStatusActions(context, status),
@@ -360,6 +475,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
         if (users == null) return const SizedBox.shrink();
         return UserListView(
           controller: users,
+          compact: compact,
           onOpen: (user) => openUser(context, user),
           emptyTitle: '没有找到相关用户',
         );
@@ -374,9 +490,9 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
         }
         return ListView.separated(
           padding: EdgeInsets.fromLTRB(
-            16,
-            4,
-            16,
+            compact ? 8 : 16,
+            compact ? 8 : 4,
+            compact ? 8 : 16,
             pageBottomInset(context),
           ),
           itemCount: _topics.length,
@@ -385,28 +501,37 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
             final topic = _topics[index];
             return HoboCard(
               onPressed: () => openTopic(context, topic.title),
+              fill: compact ? context.paper : null,
+              radius: compact ? 8 : hoboCardRadius,
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     '#${topic.title}#',
-                    style: AppTextStyle.body.of(context).copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: context.colorScheme.onSurface,
-                    ),
+                    style: AppTextStyle.body
+                        .of(context)
+                        .copyWith(
+                          fontSize: compact ? 14 : 15,
+                          fontWeight: compact
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                          color: context.colorScheme.onSurface,
+                        ),
                   ),
                   if (topic.desc1.isNotEmpty || topic.desc2.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
-                      [topic.desc1, topic.desc2]
-                          .where((s) => s.isNotEmpty)
-                          .join(' · '),
-                      style: AppTextStyle.caption1.of(context).copyWith(
-                        fontSize: 11,
-                        color: context.colorScheme.onSurfaceVariant,
-                      ),
+                      [
+                        topic.desc1,
+                        topic.desc2,
+                      ].where((s) => s.isNotEmpty).join(' · '),
+                      style: AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(
+                            fontSize: 11,
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
                     ),
                   ],
                 ],
@@ -417,7 +542,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     }
   }
 
-  Widget _buildCandidates() {
+  Widget _buildCandidates(bool compact) {
     final tags = context.watch<FollowTags>();
     final draft = _draft;
     final followed = _followedCandidates;
@@ -523,9 +648,11 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     return ListView(
       padding: EdgeInsets.fromLTRB(
         16,
-        pageTopInset(context),
+        compact ? 8 : pageTopInset(context),
         16,
-        pageBottomInset(context),
+        compact
+            ? MediaQuery.paddingOf(context).bottom + 16
+            : pageBottomInset(context),
       ),
       children: children,
     );
@@ -593,7 +720,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildDiscover() {
+  Widget _buildDiscover(bool compact) {
     final settings = context.watch<Settings>();
     final history = settings.searchHistory;
     final children = <Widget>[];
@@ -637,10 +764,7 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     final boards = HotBoard.values
         .where((board) => settings.hotBoards.contains(board))
         .toList();
-    if (boards.isNotEmpty &&
-        widget.showBack &&
-        !context.usesNavigationRail &&
-        settings.compactNavigation) {
+    if (boards.isNotEmpty && compact) {
       children.add(_keywordPreview());
     } else if (boards.isNotEmpty) {
       children.add(
@@ -739,9 +863,11 @@ class _SearchPageState extends State<SearchPage> with TickerProviderStateMixin {
     return ListView(
       padding: EdgeInsets.fromLTRB(
         16,
-        pageTopInset(context),
+        compact ? 8 : pageTopInset(context),
         16,
-        pageBottomInset(context),
+        compact
+            ? MediaQuery.paddingOf(context).bottom + 16
+            : pageBottomInset(context),
       ),
       children: children,
     );

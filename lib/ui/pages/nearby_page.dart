@@ -7,7 +7,9 @@ import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../routes.dart';
+import '../widgets/city_strip.dart';
 import '../widgets/common.dart';
+import '../widgets/reading_style.dart';
 import '../widgets/feed_list.dart';
 import '../widgets/glyphs.dart';
 
@@ -21,31 +23,31 @@ class NearbyPage extends StatefulWidget {
 
 class _NearbyPageState extends State<NearbyPage> {
   FeedController? _feed;
-  List<NearbyPlace> _cities = const [];
-  bool _loadingCities = false;
+  (double, double)? _coordinates;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final s = Provider.of<Settings>(context);
+    final coordinates = s.nearbyCustom
+        ? (s.nearbyPlaceLat, s.nearbyPlaceLon)
+        : (31.2304, 121.4737);
+    if (_coordinates == coordinates) return;
+    _coordinates = coordinates;
+    _start();
   }
 
   void _start() {
-    final settings = context.read<Settings>();
-    final lat = settings.nearbyCustom ? settings.nearbyPlaceLat : 31.2304;
-    final lon = settings.nearbyCustom ? settings.nearbyPlaceLon : 121.4737;
-    final previous = _feed;
-    final next = FeedController(
-      (cursor, {required force}) =>
-          context.read<Repo>().nearby('$lat', '$lon', maxId: cursor, force: force),
-    );
-    if (mounted) {
-      setState(() => _feed = next);
-    } else {
-      _feed = next;
-    }
-    previous?.dispose();
-    next.ensureLoaded();
+    final (lat, lon) = _coordinates!;
+    _feed?.dispose();
+    _feed = FeedController(
+      (cursor, {required force}) => context.read<Repo>().nearby(
+        '$lat',
+        '$lon',
+        maxId: cursor,
+        force: force,
+      ),
+    )..ensureLoaded();
   }
 
   @override
@@ -54,68 +56,13 @@ class _NearbyPageState extends State<NearbyPage> {
     super.dispose();
   }
 
-  Future<void> _pickCity() async {
-    if (_loadingCities) return;
-    setState(() => _loadingCities = true);
-    try {
-      final cities = await context.read<Repo>().nearbyCities();
-      if (!mounted) return;
-      setState(() {
-        _cities = cities;
-        _loadingCities = false;
-      });
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() => _loadingCities = false);
-      showHoboToast(context, e.toString(), level: BannerLevel.error);
-      return;
-    }
-    if (!mounted) return;
-    final settings = context.read<Settings>();
-    final picked = await showHoboChoices<NearbyPlace>(
-      context,
-      title: '选择城市',
-      choices: [
-        HoboChoice(
-          value: const NearbyPlace('跟随设备定位', 31.2304, 121.4737),
-          label: '跟随设备定位',
-          subtitle: '按默认坐标浏览',
-          selected: !settings.nearbyCustom,
-        ),
-        for (final place in _cities)
-          HoboChoice(
-            value: place,
-            label: place.name,
-            selected:
-                settings.nearbyCustom && settings.nearbyPlaceName == place.name,
-          ),
-      ],
-    );
-    if (picked == null || !mounted) return;
-    if (picked.name == '跟随设备定位') {
-      settings.applyNearbyDevice();
-    } else {
-      settings.applyNearbyPlace(picked.name, picked.lat, picked.lon);
-    }
-    _start();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<Settings>();
     final feed = _feed;
-    final title = settings.nearbyCustom && settings.nearbyPlaceName.isNotEmpty
-        ? settings.nearbyPlaceName
-        : '附近';
     return HoboPage(
-      title: title,
+      title: '附近微博',
       leading: const HoboBackButton(),
       actions: [
-        IconButton(
-          onPressed: _loadingCities ? null : _pickCity,
-          tooltip: '选择城市',
-          icon: const GlyphIcon(HoboGlyphs.location, size: 22),
-        ),
         IconButton(
           onPressed: () => feed?.refresh(),
           tooltip: '刷新',
@@ -125,46 +72,8 @@ class _NearbyPageState extends State<NearbyPage> {
       body: Column(
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(16, pageTopInset(context), 16, 8),
-            child: GestureDetector(
-              onTap: _loadingCities ? null : _pickCity,
-              behavior: HitTestBehavior.opaque,
-              child: HoboCard(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: [
-                    GlyphIcon(
-                      HoboGlyphs.location,
-                      size: 16,
-                      color: context.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        settings.nearbyCustom
-                            ? '当前城市：${settings.nearbyPlaceName}'
-                            : '未选择城市，按默认坐标（上海）浏览',
-                        style: AppTextStyle.footnote.of(context).copyWith(
-                          fontSize: 12,
-                          color: context.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _loadingCities ? '加载中…' : '切换城市',
-                      style: AppTextStyle.footnote.of(context).copyWith(
-                        fontSize: 12,
-                        color: context.colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            padding: EdgeInsets.only(top: pageTopInset(context)),
+            child: const CityStrip(),
           ),
           Expanded(
             child: feed == null
@@ -179,7 +88,8 @@ class _NearbyPageState extends State<NearbyPage> {
                     onOpenUser: (user) => openUser(context, user),
                     onOpenImage: (pics, index) =>
                         openImages(context, pics: pics, index: index),
-                    onOpenVideo: (videos, index) => openVideos(context, videos, index: index),
+                    onOpenVideo: (videos, index) =>
+                        openVideos(context, videos, index: index),
                     onLink: (url) => handleLink(context, url),
                     onEditHistory: (status) =>
                         openStatusEditHistory(context, status),
@@ -203,87 +113,78 @@ class NearbyCitiesPage extends StatefulWidget {
 
 class _NearbyCitiesPageState extends State<NearbyCitiesPage> {
   List<NearbyPlace> _cities = const [];
-  bool _loading = true;
-  String? _error;
+  String _filter = '';
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    _load();
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final repo = context.read<Repo>();
+    final local = await CityLocator.cities;
+    if (!mounted) return;
+    setState(() => _cities = local);
     try {
-      final cities = await context.read<Repo>().nearbyCities(force: true);
-      if (!mounted) return;
-      setState(() {
-        _cities = cities;
-        _loading = false;
-      });
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+      final remote = await repo.nearbyCities();
+      if (!mounted || remote.isEmpty) return;
+      final merged = {for (final city in local) city.name: city};
+      for (final city in remote) {
+        merged.putIfAbsent(city.name, () => city);
+      }
+      setState(() => _cities = merged.values.toList());
+    } on Object {
+      // 网络不可用时仍能定位和手动选城。
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
+    final cities = _cities.where((c) => c.name.contains(_filter)).toList();
     return HoboPage(
-      title: '附近城市',
+      title: '选择城市',
       leading: const HoboBackButton(),
-      body: _loading
-          ? const HoboLoading(label: '正在加载城市…')
-          : _cities.isEmpty
-          ? HoboEmpty(
-              title: _error ?? '没有可选城市',
-              action: TextButton(onPressed: _load, child: const Text('重试')),
-            )
-          : ListView(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                pageTopInset(context),
-                16,
-                pageBottomInset(context),
+      backgroundColor: context.paper,
+      body: Padding(
+        padding: EdgeInsets.only(top: pageTopInset(context)),
+        child: Column(
+          children: [
+            const CityStrip(picker: true),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: SearchField(
+                hintText: '搜索城市',
+                fill: context.insetPaper,
+                height: 36,
+                onChanged: (text) => setState(() => _filter = text.trim()),
               ),
-              children: [
-                HoboCard(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    children: [
-                      HoboRow(
-                        title: '跟随设备定位',
-                        trailing: !settings.nearbyCustom
-                            ? GlyphIcon(
-                                HoboGlyphs.check,
-                                size: 18,
-                                color: context.colorScheme.primary,
-                              )
-                            : null,
-                        onPressed: () {
-                          settings.applyNearbyDevice();
-                          Navigator.of(context).maybePop();
-                        },
+            ),
+            Expanded(
+              child: cities.isEmpty
+                  ? _cities.isEmpty
+                        ? const HoboLoading()
+                        : const HoboEmpty(title: '没有匹配的城市')
+                  : ListView.builder(
+                      padding: EdgeInsets.only(
+                        bottom: MediaQuery.paddingOf(context).bottom,
                       ),
-                      for (final place in _cities)
-                        HoboRow(
-                          title: place.name,
-                          trailing:
-                              settings.nearbyCustom &&
-                                  settings.nearbyPlaceName == place.name
-                              ? GlyphIcon(
-                                  HoboGlyphs.check,
-                                  size: 18,
-                                  color: context.colorScheme.primary,
-                                )
-                              : null,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: cities.length,
+                      itemBuilder: (context, index) {
+                        final place = cities[index];
+                        final selected =
+                            settings.nearbyCustom &&
+                            settings.nearbyPlaceName == place.name;
+                        return PressSurface(
+                          fill: context.paper,
+                          shape: AppShape.none,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
                           onPressed: () {
                             settings.applyNearbyPlace(
                               place.name,
@@ -292,12 +193,36 @@ class _NearbyCitiesPageState extends State<NearbyCitiesPage> {
                             );
                             Navigator.of(context).maybePop();
                           },
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  place.name,
+                                  style: AppTextStyle.body
+                                      .of(context)
+                                      .copyWith(
+                                        fontSize: 14,
+                                        color: selected
+                                            ? context.readingLink
+                                            : context.readingInk,
+                                      ),
+                                ),
+                              ),
+                              if (selected)
+                                GlyphIcon(
+                                  HoboGlyphs.check,
+                                  size: 17,
+                                  color: context.readingLink,
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
             ),
+          ],
+        ),
+      ),
     );
   }
 }

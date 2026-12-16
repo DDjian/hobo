@@ -2,7 +2,7 @@ name: hobo
 description: "seebo — 基于 Hobo 的高密度微博客户端。"
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.5
@@ -35,6 +35,7 @@ dev_dependencies:
 flutter:
   uses-material-design: false
   assets:
+    - assets/city_centers.json
     # 应用图标方图：关于页与设置页按「应用图标」设置裁成圆角矩形或圆形。
     - assets/icon/hobo_icon.png
     # 设置 → 关于 → 捐赠 里的赞赏码。

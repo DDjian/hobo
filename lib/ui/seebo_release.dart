@@ -6,8 +6,9 @@ import '../data/update.dart';
 
 /// seebo 独立发布，沿用 Hobo 的版本比较、更新缓存和提醒偏好。
 abstract final class SeeboRelease {
-  static const version = '1.0.0';
-  static const versionLabel = '$version（build 1）';
+  static const version = '1.0.1';
+  static const buildNumber = 2;
+  static const versionLabel = '$version（build $buildNumber）';
   static const _repo = 'DDjian/hobo';
   static const _releases = 'https://github.com/$_repo/releases';
   static const _api = 'https://api.github.com/repos/$_repo/releases/latest';

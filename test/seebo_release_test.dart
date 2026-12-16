@@ -11,11 +11,20 @@ void main() {
   test('seebo 版本与应用入口保持一致', () {
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: ${SeeboRelease.version}+1'),
+      contains('version: ${SeeboRelease.version}+${SeeboRelease.buildNumber}'),
     );
     final manifest = File('android/app/src/main/AndroidManifest.xml')
         .readAsStringSync();
     expect('android:label="seebo"'.allMatches(manifest), hasLength(3));
+    expect(manifest, contains('android.permission.ACCESS_COARSE_LOCATION'));
+    expect(
+      manifest,
+      isNot(contains('android.permission.ACCESS_FINE_LOCATION')),
+    );
+    expect(
+      manifest,
+      isNot(contains('android.permission.ACCESS_BACKGROUND_LOCATION')),
+    );
     expect(
       SeeboRelease.pageFor(null),
       'https://github.com/DDjian/hobo/releases/latest',

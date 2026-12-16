@@ -6,6 +6,7 @@ import '../../data/models.dart';
 import '../font_tuning.dart';
 import '../theme.dart' show formatCount;
 import 'common.dart';
+import 'reading_style.dart';
 import 'remote_image.dart';
 
 /// 用户列表分页：关注 / 粉丝 / 搜索结果都是「页码 + 空页结束」。
@@ -21,6 +22,13 @@ class UserListController extends ChangeNotifier {
   bool atEnd = false;
   String? error;
   bool _started = false;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   bool get started => _started;
 
@@ -46,7 +54,7 @@ class UserListController extends ChangeNotifier {
       error = e.toString();
     } finally {
       loading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -70,7 +78,7 @@ class UserListController extends ChangeNotifier {
       error = e.toString();
     } finally {
       loadingMore = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 }
@@ -82,22 +90,26 @@ class UserTile extends StatelessWidget {
     this.onTap,
     this.trailing,
     this.subtitle,
+    this.compact = false,
   });
 
   final User user;
   final VoidCallback? onTap;
   final Widget? trailing;
   final String? subtitle;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final description = subtitle ?? user.description;
     return HoboCard(
       onPressed: onTap,
+      fill: compact ? context.paper : null,
+      radius: compact ? 8 : hoboCardRadius,
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
-          Avatar(url: user.avatar, size: 44),
+          Avatar(url: user.avatar, size: compact ? 36 : 44),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -114,8 +126,8 @@ class UserTile extends StatelessWidget {
                         style: context.tuneText(
                           AppTextStyle.subheadline,
                           FontCategory.author,
-                          emphasized: true,
-                          fontSize: 15,
+                          emphasized: !compact,
+                          fontSize: compact ? 14 : 15,
                           color: context.colorScheme.onSurface,
                         ),
                       ),
@@ -171,9 +183,11 @@ class UserListView extends StatefulWidget {
     this.emptyTitle = '这里还没有人',
     this.emptyMessage,
     this.trailingOf,
+    this.compact = false,
   });
 
   final UserListController controller;
+  final bool compact;
   final ValueChanged<User>? onOpen;
   final List<Widget> leading;
   final String emptyTitle;
@@ -208,7 +222,7 @@ class _UserListViewState extends State<UserListView> {
     _loadMoreQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadMoreQueued = false;
-      if (mounted) controller.loadMore();
+      if (mounted && controller == widget.controller) controller.loadMore();
     });
   }
 
@@ -237,9 +251,9 @@ class _UserListViewState extends State<UserListView> {
       },
       child: ListView.builder(
         padding: EdgeInsets.fromLTRB(
-          16,
-          pageTopInset(context),
-          16,
+          widget.compact ? 8 : 16,
+          widget.compact ? 8 : pageTopInset(context),
+          widget.compact ? 8 : 16,
           pageBottomInset(context),
         ),
         itemCount: leadingCount + controller.items.length + 1,
@@ -257,6 +271,7 @@ class _UserListViewState extends State<UserListView> {
             padding: const EdgeInsets.only(bottom: 8),
             child: UserTile(
               user: user,
+              compact: widget.compact,
               onTap: widget.onOpen == null
                   ? null
                   : () => widget.onOpen!(user),

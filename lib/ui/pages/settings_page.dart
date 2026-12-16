@@ -169,10 +169,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 title: '附近城市',
                 subtitle: settings.nearbyCustom
                     ? settings.nearbyPlaceName
-                    : '跟随设备定位',
+                    : '上海（默认） · 定位或选择城市',
                 leading: const GlyphIcon(HoboGlyphs.location, size: 20),
                 showChevron: true,
-                onPressed: () => openNearby(context),
+                onPressed: () => openNearbyCities(context),
               ),
               HoboRow(
                 title: '热搜榜',

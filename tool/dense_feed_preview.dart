@@ -244,6 +244,23 @@ class _PreviewRepo extends Repo {
   }) async => FeedPage(posts.reversed.toList(), null);
 
   @override
+  Future<List<NearbyPlace>> nearbyCities({bool force = false}) async => const [];
+
+  @override
+  Future<List<User>> searchUsers(
+    String query, {
+    int page = 1,
+    bool force = true,
+  }) async => page == 1 ? [for (final post in posts) ?post.user] : [];
+
+  @override
+  Future<List<TopicItem>> searchTopics(
+    String query, {
+    int page = 1,
+    bool force = true,
+  }) async => [TopicItem(title: query, desc1: '城市生活')];
+
+  @override
   Future<List<User>> warmFollowedUsers({bool force = false}) async => const [];
 
   @override
@@ -258,7 +275,7 @@ class _PreviewRepo extends Repo {
       '今晚能看到流星雨吗',
       '江边步道周六开放',
       '山野徒步路线',
-      '露天电影回来了',
+      '周末如何选一条适合全家人出行的城市徒步路线',
       '周末去看海',
       '城市观鸟指南',
       '日落时分的云海',

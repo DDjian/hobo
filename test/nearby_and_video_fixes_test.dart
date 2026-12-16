@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobo/data/api.dart';
@@ -13,6 +14,8 @@ import 'package:hobo/ui/localizations.dart';
 import 'package:hobo/ui/pages/nearby_page.dart';
 import 'package:hobo/ui/pages/video_page.dart';
 import 'package:hobo/ui/theme.dart';
+import 'package:hobo/ui/widgets/city_strip.dart';
+import 'package:hobo/ui/widgets/status_card.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -92,7 +95,26 @@ void main() {
       );
     });
 
-    testWidgets('NearbyPage 首次打开即触发渲染并展示同城内容，不卡在加载态', (tester) async {
+    test('同城来源只保留不重复的地名，不改变正常客户端名', () {
+      expect(compactStatusSource('天秤座 3小时前 来自上海', '发布于 上海'), isEmpty);
+      expect(compactStatusSource('处女座 来自上海 1人互动过', '发布于 上海'), isEmpty);
+      expect(compactStatusSource('白羊座 来自 上海 26人互动过', '浙江'), '来自上海');
+      expect(compactStatusSource('天秤座 iPhone 17', '上海'), '天秤座 iPhone 17');
+      expect(compactStatusSource('微博网页版', ''), '微博网页版');
+    });
+
+    testWidgets('同城首次加载不请求位置，按需定位只传城市中心，失败后仍能手选', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var requests = 0;
+      String? error;
+      messenger.setMockMethodCallHandler(CityLocator.channel, (call) async {
+        expect(call.method, 'locate');
+        requests++;
+        if (error != null) throw PlatformException(code: error);
+        return [39.91, 116.40];
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(CityLocator.channel, null));
+      await tester.runAsync(() => CityLocator.cities);
       SharedPreferences.setMockInitialValues({});
       final setup = await tester.runAsync(() async {
         final dir = await Directory.systemTemp.createTemp('hobo_nearby_');
@@ -154,6 +176,29 @@ void main() {
       expect(repo.calls, hasLength(1));
       expect(find.textContaining('同城测试微博 31.2304,121.4737'), findsOneWidget);
       expect(find.text('切换城市'), findsOneWidget);
+      expect(requests, 0);
+      await tester.tap(find.text('定位'));
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+      expect(settings.nearbyPlaceName, '北京');
+      expect(repo.calls.last, (lat: '39.9075', lon: '116.3972', maxId: null));
+      for (final code in ['denied', 'timeout', 'disabled']) {
+        error = code;
+        await tester.tap(find.text('定位'));
+        await tester.pumpAndSettle();
+        expect(repo.calls, hasLength(2));
+        expect(find.text('北京'), findsOneWidget);
+      }
+      expect(requests, 4);
+      await tester.tap(find.text('切换城市'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '杭州');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('杭州').last);
+      await tester.pumpAndSettle();
+      expect(settings.nearbyPlaceName, '杭州');
+      expect(repo.calls.last, (lat: '30.2936', lon: '120.1614', maxId: null));
+      expect(requests, 4);
     });
   });
 

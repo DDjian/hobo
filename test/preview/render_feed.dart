@@ -56,8 +56,10 @@ void main() {
       'album',
       'album-detail',
       'discover',
+      'nearby',
       'keywords',
       'ranking',
+      'search-results',
     ]) {
       if (name == 'discover') {
         // 发现和榜单与手机录屏同宽高比，预留系统状态栏和手势区。
@@ -66,6 +68,11 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.tap(find.text('发现'));
+      } else if (name == 'nearby') {
+        app.settings.applyNearbyPlace('杭州', 30.2936, 120.1614);
+        await tester.tap(find.text('同城'));
+      } else if (name == 'search-results') {
+        await tester.tap(find.text('周末如何选一条适合全家人出行的城市徒步路线').hitTestable());
       } else if (name == 'keywords') {
         app.settings
           ..pushSearchHistory('露天电影')

@@ -16,6 +16,7 @@ class RemoteImage extends StatelessWidget {
     this.width,
     this.height,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.radius = 0,
     this.placeholderColor,
     this.filterQuality = FilterQuality.low,
@@ -26,6 +27,7 @@ class RemoteImage extends StatelessWidget {
   final double? width;
   final double? height;
   final BoxFit fit;
+  final Alignment alignment;
   final double radius;
   final Color? placeholderColor;
   final FilterQuality filterQuality;
@@ -67,6 +69,7 @@ class RemoteImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
+        alignment: alignment,
         filterQuality: filterQuality,
         gaplessPlayback: true,
         frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
@@ -150,7 +153,7 @@ class VerifiedBadge extends StatelessWidget {
       ),
       child: Text(
         'V',
-        style: TextStyle(
+        style: AppTextStyle.caption1.of(context).copyWith(
           fontSize: size * 0.62,
           height: 1,
           fontWeight: FontWeight.w700,
@@ -175,7 +178,7 @@ class MemberBadge extends StatelessWidget {
       decoration: ShapeDecoration(color: color, shape: AppShape.full),
       child: Text(
         svip ? 'SVIP' : 'VIP',
-        style: TextStyle(
+        style: AppTextStyle.caption1.of(context).copyWith(
           fontSize: 9,
           height: 1.2,
           fontWeight: FontWeight.w700,
@@ -249,7 +252,7 @@ class FanBadgeChip extends StatelessWidget {
       child: Text(
         badge.label,
         maxLines: 1,
-        style: TextStyle(
+        style: AppTextStyle.caption1.of(context).copyWith(
           fontSize: compact ? 8.5 : 9.5,
           height: 1.15,
           fontWeight: FontWeight.w600,

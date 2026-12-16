@@ -12,6 +12,7 @@ import '../../data/store.dart';
 import '../chrome.dart';
 import '../routes.dart';
 import '../widgets/capsule.dart';
+import '../widgets/city_strip.dart';
 import '../widgets/common.dart';
 import '../widgets/feed_list.dart';
 import '../widgets/glyphs.dart';
@@ -676,14 +677,13 @@ class _FeedPageState extends State<FeedPage>
   Widget build(BuildContext context) {
     // visibleFeedTabs 每次返回新的 Set.unmodifiable 视图，转成值相等的字符串签名，
     // 避免无关设置项通知时误判变化而重建整棵信息流。
-    final (:feedTabKey, :visibleSignature, :nearbySignature, :nearbyLabel) =
+    final (:feedTabKey, :visibleSignature, :nearbySignature) =
         context.select<
           Settings,
           ({
             String feedTabKey,
             String visibleSignature,
             String nearbySignature,
-            String nearbyLabel,
           })
         >(
           (s) => (
@@ -691,9 +691,6 @@ class _FeedPageState extends State<FeedPage>
             visibleSignature: s.visibleFeedTabs?.join('\x00') ?? '*',
             nearbySignature:
                 '${s.nearbyCustom}|${s.nearbyPlaceName}|${s.nearbyPlaceLat}|${s.nearbyPlaceLon}',
-            nearbyLabel: s.nearbyCustom && s.nearbyPlaceName.isNotEmpty
-                ? '当前城市：${s.nearbyPlaceName}'
-                : '默认位置（上海）',
           ),
         );
     if (_nearbySignature != null && _nearbySignature != nearbySignature) {
@@ -921,7 +918,6 @@ class _FeedPageState extends State<FeedPage>
                           dense: dense,
                           newestFirst: newestFirst,
                           guest: guest,
-                          nearbyLabel: nearbyLabel,
                         )
                       : const SizedBox.shrink(),
               ],
@@ -947,7 +943,6 @@ class _FeedPageState extends State<FeedPage>
     required bool dense,
     required bool newestFirst,
     required bool guest,
-    required String nearbyLabel,
   }) {
     final needsLogin = guest && _requiresLogin(tab.item);
     if (needsLogin) {
@@ -964,47 +959,7 @@ class _FeedPageState extends State<FeedPage>
       );
     }
     final leading = tab.item == FeedTabItem.nearby
-        ? <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: GestureDetector(
-                onTap: () => openNearbyCities(context),
-                behavior: HitTestBehavior.opaque,
-                child: HoboCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      GlyphIcon(
-                        HoboGlyphs.location,
-                        size: 16,
-                        color: context.colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          nearbyLabel,
-                          style: AppTextStyle.footnote.of(context).copyWith(
-                            fontSize: 12,
-                            color: context.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '切换城市',
-                        style: AppTextStyle.footnote.of(context).copyWith(
-                          fontSize: 12,
-                          color: context.colorScheme.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ]
+        ? const <Widget>[CityStrip()]
         : const <Widget>[];
     return StatusList(
       key: ValueKey('feed-${tab.key}'),

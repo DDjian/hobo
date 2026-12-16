@@ -374,6 +374,22 @@ class StatusCard extends StatelessWidget {
   }
 }
 
+// 同城接口会把星座、相对时间和互动数一起塞进来源。仅处理这类
+// 组合描述，普通客户端名和没有重复的地名照常显示。
+final _nearbySource = RegExp(
+  r'^(?:(?:白羊|金牛|双子|巨蟹|狮子|处女|天秤|天蝎|射手|摩羯|水瓶|双鱼)座\s*)?'
+  r'(?:(?:刚刚|\d+(?:秒|分钟|小时|天)前)\s*)?'
+  r'来自\s*(\S+?)(?:\s*\d+人互动过)?$',
+);
+
+String compactStatusSource(String source, String region) {
+  final match = _nearbySource.firstMatch(source.trim());
+  if (match == null) return source;
+  final place = match[1]!;
+  if (place == region.replaceFirst(RegExp(r'^发布于\s*'), '').trim()) return '';
+  return '来自$place';
+}
+
 class _Header extends StatelessWidget {
   final FeedDensity? density;
   const _Header({
@@ -404,7 +420,10 @@ class _Header extends StatelessWidget {
       // 「1小时前」这类相对时间再补一条准确发布时间。
       if (density == null && isRelativeWeiboTime(status.createdAt))
         formatWeiboTimeExact(status.createdAt),
-      if (!timeOnly) status.source,
+      if (!timeOnly)
+        density == null
+            ? status.source
+            : compactStatusSource(status.source, status.region),
       if (!timeOnly && status.region.isNotEmpty) status.region,
     ]);
     return Row(
@@ -756,6 +775,9 @@ class _SinglePic extends StatelessWidget {
       url: url,
       width: width,
       maxCacheWidth: isTallLong ? 480 : 1080,
+      alignment: pic.width > 0 && pic.height >= pic.width * 2
+          ? Alignment.topCenter
+          : Alignment.center,
       fit: BoxFit.cover,
       filterQuality: FilterQuality.medium,
       placeholderColor: context.colorScheme.surfaceContainerHighest,

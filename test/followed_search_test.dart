@@ -329,6 +329,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('已关注博主'), findsNothing);
 
+      // 结果页在失焦时用省略号展示长词，点击关键词重新进入编辑态。
+      await tester.tap(find.text('深思42'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
       await tester.enterText(find.byType(EditableText), '小思');
       await tester.pump();
       expect(find.text('已关注博主'), findsOneWidget);

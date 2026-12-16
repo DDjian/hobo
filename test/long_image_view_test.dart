@@ -54,7 +54,11 @@ void main() {
   });
 
   /// 起一个 PrismApp，点一下按钮进看图页。
-  Future<void> openViewer(WidgetTester tester, List<Pic> pics) async {
+  Future<void> openViewer(
+    WidgetTester tester,
+    List<Pic> pics, {
+    bool settle = true,
+  }) async {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -77,7 +81,14 @@ void main() {
             builder: (context) => Center(
               child: GestureDetector(
                 onTap: () => openImages(context, pics: pics),
-                child: const Text('打开图片'),
+                child: Hero(
+                  tag: pics.first.heroTag,
+                  child: const SizedBox(
+                    width: 160,
+                    height: 180,
+                    child: Text('打开图片'),
+                  ),
+                ),
               ),
             ),
           ),
@@ -86,7 +97,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('打开图片'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    if (settle) await tester.pumpAndSettle();
   }
 
   InteractiveViewer viewerOf(WidgetTester tester) =>
@@ -162,6 +174,24 @@ void main() {
         closeTo(400 * (1 - scale) / 2, 0.001),
       );
     });
+  });
+
+  testWidgets('长图在 Hero 计算终点前已铺满宽度，转场结束不再放大一次', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await openViewer(tester, const [_longPic], settle: false);
+    final expected = LongImageFit.readableScale(.2, const Size(390, 844));
+    for (final ms in [0, 100, 199, 20, 260]) {
+      await tester.pump(Duration(milliseconds: ms));
+      final matrix = viewerOf(tester).transformationController!.value;
+      expect(_scale(matrix), closeTo(expected, .001));
+      expect(_translationY(matrix), closeTo(0, .001));
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('打开图片'), findsOneWidget);
   });
 
   testWidgets('长图打开即放大到可读比例，上下拖动按权重平移', (tester) async {

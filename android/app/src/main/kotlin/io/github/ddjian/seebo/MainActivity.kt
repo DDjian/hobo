@@ -21,7 +21,8 @@ import java.io.File
  * 登录完成后把整表读出来落盘，之后每次新建 WebView 再把本地那份补回去。
  * 对应 Kotlin 版 CookieVault.readDomains / inject / plant。
  *
- * 另外挂三条通道：
+ * 另外挂四条通道：
+ *  - `seebo/city`：用户点定位时请求一次大致位置，回到后台即结束；
  *  - `hobo/media`：把图片 / 视频写进系统相册（MediaStore），Android 10 起不需要权限；
  *  - `hobo/icon`：切换桌面图标形状。两套图标是已经画好形状的位图，分别挂在
  *    `.IconRounded` / `.IconCircle` 两个 activity-alias 上，这里只负责开关它们；
@@ -33,6 +34,7 @@ class MainActivity : FlutterActivity() {
     private val mediaChannelName = "hobo/media"
     private val iconChannelName = "hobo/icon"
     private val browserChannelName = "hobo/browser"
+    private val cityLocation by lazy { CityLocation(this) }
     private val storageRequestCode = 0x4d44
 
     /** 形状 → activity-alias 后缀；`.IconRounded` 是 AndroidManifest 里的默认入口。 */
@@ -52,6 +54,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "seebo/city")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "locate") cityLocation.request(result)
+                else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 try {
@@ -257,12 +264,26 @@ class MainActivity : FlutterActivity() {
         return target
     }
 
+    override fun onStop() {
+        cityLocation.cancel()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        cityLocation.cancel()
+        super.onDestroy()
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == CityLocation.REQUEST) {
+            cityLocation.onPermissionResult(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            return
+        }
         if (requestCode != storageRequestCode) return
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED

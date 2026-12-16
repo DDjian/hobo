@@ -341,21 +341,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_prepareLiveFor(_index));
     });
-    // 长图的自动放大要等展开动画走完（Hero 还在飞行时改矩阵会跟着一起晃）。
-    final route = widget.routeAnimation;
-    if (route == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAutoReadable(_index));
-    } else {
-      route.addStatusListener(_onRouteStatus);
-      if (route.status == AnimationStatus.completed) {
-        WidgetsBinding.instance
-            .addPostFrameCallback((_) => _maybeAutoReadable(_index));
-      }
-    }
-  }
-
-  void _onRouteStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) _maybeAutoReadable(_index);
   }
 
   /// 当前这张图对应的微博 id：整组图同属一条时用 [ImageViewerPage.status]，
@@ -406,7 +391,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   @override
   void dispose() {
-    widget.routeAnimation?.removeStatusListener(_onRouteStatus);
     _liveGen++;
     _disposeLiveController();
     _zoomController.dispose();
@@ -579,7 +563,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   TransformationController _controllerFor(int index) {
     return _controllers.putIfAbsent(index, () {
-      final ctrl = TransformationController();
+      // Hero 在首帧布局后就锁定目标尺寸。先确定可读宽度，避免飞到窄条后再放大。
+      final initial = _initialTransform(index);
+      final ctrl = TransformationController(initial);
+      if (index == _index && initial != null) {
+        _currentZoomed = initial.getMaxScaleOnAxis() > 1.03;
+      }
       ctrl.addListener(() {
         if (!mounted || index != _index) return;
         final scale = ctrl.value.getMaxScaleOnAxis();
@@ -622,20 +611,27 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   bool get _longZoomed => _currentZoomed && _isLongImage(_index);
 
-  /// 长图打开 / 翻到这一页时把宽度铺满，并从图片最上面看起。
-  void _maybeAutoReadable(int index) {
-    if (!mounted || index != _index || _autoScaled.contains(index)) return;
+  Matrix4? _initialTransform(int index) {
     final aspect = _aspectOf(index);
-    final viewport = _viewport;
-    if (aspect == null || viewport.isEmpty) return;
-    _autoScaled.add(index);
-    if (!LongImageFit.isLong(aspect)) return;
-    final scale = LongImageFit.readableScale(aspect, viewport);
-    if (scale <= 1.01) return;
-    _animateZoom(
-      index,
-      LongImageFit.topAligned(aspect: aspect, viewport: viewport, scale: scale),
+    if (aspect == null || _viewport.isEmpty || !_autoScaled.add(index)) {
+      return null;
+    }
+    if (!LongImageFit.isLong(aspect)) return null;
+    final scale = LongImageFit.readableScale(aspect, _viewport);
+    if (scale <= 1.01) return null;
+    return LongImageFit.topAligned(
+      aspect: aspect,
+      viewport: _viewport,
+      scale: scale,
     );
+  }
+
+  // 接口没有尺寸时，解码后在同一帧切到最终比例，避免再播放一次缩放。
+  void _applyResolvedSize(int index) {
+    final controller = _controllers[index];
+    if (controller == null || !controller.value.isIdentity()) return;
+    final initial = _initialTransform(index);
+    if (initial != null) controller.value = initial;
   }
 
   void _onLongPanDown(PointerDownEvent event) {
@@ -795,8 +791,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     const target = 2.5;
     final point = details.localPosition;
     final matrix = Matrix4.identity()
-      ..translate(-point.dx * (target - 1), -point.dy * (target - 1))
-      ..scale(target);
+      ..translateByDouble(-point.dx * (target - 1), -point.dy * (target - 1), 0, 1)
+      ..scaleByDouble(target, target, 1, 1);
     _animateZoom(index, matrix);
   }
 
@@ -860,7 +856,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         // 接口没给宽高时，长图的可读放大要等这里拿到真实比例。
-        _maybeAutoReadable(index);
+        _applyResolvedSize(index);
         setState(() {
           final scale = _controllers[index]?.value.getMaxScaleOnAxis() ?? 1.0;
           _pageLocked = _locksPaging(index, scale);
@@ -1226,7 +1222,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                       _resetLiveState();
                     });
                     unawaited(_prepareLiveFor(index));
-                    _maybeAutoReadable(index);
+                    _applyResolvedSize(index);
                     _ensureCaption(index);
                   },
                   itemBuilder: (context, index) => _buildPage(context, index),

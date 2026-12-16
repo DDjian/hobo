@@ -566,6 +566,19 @@ void main() {
     expect(app.settings.searchHistory.first, '江边步道周六开放');
     expect(find.text('综合'), findsOneWidget);
     expect(find.byType(StatusCard), findsWidgets);
+    await tester.dragFrom(const Offset(280, 340), const Offset(-210, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('山野观察室').hitTestable(), findsOneWidget);
+    await tap(find.text('话题'));
+    expect(find.text('#江边步道周六开放#').hitTestable(), findsOneWidget);
+    await tap(find.text('综合'));
+    expect(find.byType(StatusCard), findsWidgets);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.widget<HotRankRow>(row).item.title, '江边步道周六开放');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('完整热搜榜'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(DiscoveryPage), findsOneWidget);
@@ -578,6 +591,18 @@ void main() {
     expect(app.settings.searchHistory.first, '山野徒步路线');
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
+    expect(find.text('微博热搜'), findsOneWidget);
+    const longQuery = '周末如何选一条适合全家人出行的城市徒步路线';
+    await tap(find.text(longQuery).hitTestable());
+    expect(tester.widget<Text>(find.text(longQuery)).overflow, TextOverflow.ellipsis);
+    await tap(find.text(longQuery));
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, longQuery);
+    await tap(find.byTooltip('清空搜索'));
+    expect(find.text('热门搜索'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
     app.settings.applyHotBoards({});
     await tester.pumpAndSettle();
     expect(find.byTooltip('热搜榜'), findsNothing);

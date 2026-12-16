@@ -26,6 +26,10 @@ Hobo 本身以 **GNU General Public License v3.0** 发布（见 [`LICENSE`](LICE
 
 传递依赖同样是宽松许可（BSD / MIT / Apache-2.0），完整清单见 `pubspec.lock`。
 
+## 城市坐标
+
+`assets/city_centers.json` 摘自 [GeoNames cities15000](https://download.geonames.org/export/dump/cities15000.zip)，© GeoNames，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用。已筛选城市、整理中文地名并对坐标取整至小数点后四位。仅用于本机匹配附近城市，不代表行政区边界。
+
 ## 资源
 
 - **应用图标**：IconKitchen 导出的方图（`assets/icon/`），`tool/make_icons.py` 生成各密度位图。
