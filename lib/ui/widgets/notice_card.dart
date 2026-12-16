@@ -5,6 +5,7 @@ import '../../data/font_scale.dart';
 import '../../data/models.dart';
 import '../font_tuning.dart';
 import 'common.dart';
+import 'reading_style.dart';
 import 'remote_image.dart';
 import 'weibo_text.dart';
 
@@ -19,6 +20,7 @@ class NoticeCard extends StatelessWidget {
     this.html = '',
     this.status,
     this.unread = false,
+    this.compact = false,
     this.onOpen,
     this.onUser,
     this.onLink,
@@ -38,6 +40,7 @@ class NoticeCard extends StatelessWidget {
 
   /// 通知中心里没看过的那几条，时间前面点一颗小圆点。
   final bool unread;
+  final bool compact;
 
   final VoidCallback? onOpen;
   final ValueChanged<User>? onUser;
@@ -48,14 +51,19 @@ class NoticeCard extends StatelessWidget {
     final scheme = context.colorScheme;
     final author = user;
     return HoboCard(
-      padding: const EdgeInsets.all(12),
+      fill: compact ? context.paper : null,
+      radius: compact ? 8 : hoboCardRadius,
+      padding: EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: compact ? 10 : 12,
+      ),
       onPressed: onOpen,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Avatar(
             url: author?.avatar ?? '',
-            size: 38,
+            size: compact ? 32 : 38,
             onTap: author == null ? null : () => onUser?.call(author),
           ),
           const SizedBox(width: 10),
@@ -67,7 +75,9 @@ class NoticeCard extends StatelessWidget {
                   children: [
                     Flexible(
                       child: GestureDetector(
-                        onTap: author == null ? null : () => onUser?.call(author),
+                        onTap: author == null
+                            ? null
+                            : () => onUser?.call(author),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -81,8 +91,11 @@ class NoticeCard extends StatelessWidget {
                                 style: context.tuneText(
                                   AppTextStyle.subheadline,
                                   FontCategory.author,
-                                  emphasized: true,
-                                  fontSize: 14,
+                                  emphasized: !compact,
+                                  defaultWeight: compact
+                                      ? FontWeight.w500
+                                      : null,
+                                  fontSize: compact ? 13 : 14,
                                   color: scheme.onSurface,
                                 ),
                               ),
@@ -113,20 +126,26 @@ class NoticeCard extends StatelessWidget {
                     ],
                     Text(
                       formatWeiboTime(createdAt),
-                      style: AppTextStyle.caption1.of(context).copyWith(
-                        fontSize: 11,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(
+                            fontSize: 11,
+                            color: scheme.onSurfaceVariant,
+                          ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 2),
                 Text(
                   action,
-                  style: AppTextStyle.caption1.of(context).copyWith(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(
+                        fontSize: compact ? 11 : 12,
+                        color: compact
+                            ? context.readingMeta
+                            : scheme.onSurfaceVariant,
+                      ),
                 ),
                 if (html.isNotEmpty) ...[
                   const SizedBox(height: 6),
@@ -136,8 +155,8 @@ class NoticeCard extends StatelessWidget {
                     style: context.tuneText(
                       AppTextStyle.body,
                       FontCategory.comment,
-                      fontSize: 14,
-                      height: 1.4,
+                      fontSize: compact ? 13 : 14,
+                      height: compact ? 1.38 : 1.4,
                       color: scheme.onSurface,
                     ),
                     onLink: onLink,
@@ -145,7 +164,11 @@ class NoticeCard extends StatelessWidget {
                 ],
                 if (status != null) ...[
                   const SizedBox(height: 8),
-                  _QuotedText(status: status!, onUser: onUser),
+                  _QuotedText(
+                    status: status!,
+                    onUser: onUser,
+                    compact: compact,
+                  ),
                 ],
               ],
             ),
@@ -158,7 +181,9 @@ class NoticeCard extends StatelessWidget {
 
 /// 被评论 / 被赞的那条微博的摘要块，观感和转发块一致。
 class _QuotedText extends StatelessWidget {
-  const _QuotedText({required this.status, this.onUser});
+  const _QuotedText({required this.status, this.onUser, required this.compact});
+
+  final bool compact;
 
   final Status status;
   final ValueChanged<User>? onUser;
@@ -174,11 +199,21 @@ class _QuotedText extends StatelessWidget {
         : text;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: ShapeDecoration(
-        color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
-        shape: AppShape.all(AppCorner.md),
-      ),
+      padding: EdgeInsets.all(compact ? 8 : 10),
+      decoration: compact
+          ? BoxDecoration(
+              color: context.insetPaper,
+              border: Border(
+                left: BorderSide(
+                  color: context.readingLink.withValues(alpha: .45),
+                  width: 2,
+                ),
+              ),
+            )
+          : ShapeDecoration(
+              color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
+              shape: AppShape.all(AppCorner.md),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -196,7 +231,7 @@ class _QuotedText extends StatelessWidget {
                   AppTextStyle.caption1,
                   FontCategory.author,
                   fontSize: 12,
-                  color: scheme.primary,
+                  color: compact ? context.readingLink : scheme.primary,
                 ),
               ),
             ),

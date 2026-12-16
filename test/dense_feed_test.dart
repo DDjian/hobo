@@ -529,6 +529,64 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('消息两级分类点按切换，顶栏和正文横滑只切换主页面', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 680);
+    tester.view.padding = const FakeViewPadding(top: 32, bottom: 20);
+    final dir = Directory.systemTemp.createTempSync('seebo-messages-');
+    final app = (await tester.runAsync(() => previewApp(dir, signedIn: true)))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> swipe(Offset from, double dx, int destination) async {
+      await tester.dragFrom(from, Offset(dx, 0));
+      await tester.pumpAndSettle();
+      expect(tester.widget<CompactDock>(find.byType(CompactDock)).selectedIndex, destination);
+    }
+
+    await tap(find.text('消息'));
+    final cards = find.byType(StatusCard);
+    expect(tester.getTopLeft(cards.first).dy, 32 + 48 + 36 + 8);
+    expect(tester.getCenter(find.text('@我')).dy, tester.getCenter(find.text('私信')).dy);
+    await tester.dragFrom(const Offset(155, 520), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(cards.first);
+    await tap(find.text('评论').last);
+    expect(find.text('在评论里 @ 了你'), findsOneWidget);
+    await swipe(const Offset(220, 98), -195, 2);
+    await swipe(const Offset(50, 300), 205, 1);
+    expect(find.text('在评论里 @ 了你'), findsOneWidget);
+    await tap(find.text('评论').first);
+    expect(find.text('评论了你的微博'), findsWidgets);
+    expect(find.text('微博'), findsNothing);
+    await tap(find.text('赞'));
+    expect(find.text('赞了你的微博'), findsOneWidget);
+    await tap(find.text('私信'));
+    expect(find.text('明天早上六点，北门集合。'), findsOneWidget);
+    await swipe(const Offset(75, 56), 185, 0);
+    await swipe(const Offset(260, 300), -200, 1);
+    expect(find.text('明天早上六点，北门集合。'), findsOneWidget);
+    await tap(find.text('@我'));
+    await tap(find.text('微博'));
+    expect(tester.getTopLeft(cards.first), before);
+    await swipe(const Offset(260, 300), -210, 2);
+    await swipe(const Offset(55, 300), 200, 1);
+    expect(tester.getTopLeft(cards.first), before);
+    await swipe(const Offset(50, 300), 200, 0);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('发现页搜索预览、分类横滑、热词搜索与返回，遵循榜单偏好', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 680);

@@ -2,7 +2,7 @@ name: hobo
 description: "seebo — 基于 Hobo 的高密度微博客户端。"
 publish_to: 'none'
 
-version: 1.0.1+2
+version: 1.0.2+3
 
 environment:
   sdk: ^3.13.5

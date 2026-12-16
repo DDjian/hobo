@@ -55,18 +55,27 @@ void main() {
       'original',
       'album',
       'album-detail',
+      'messages',
+      'message-comments',
+      'message-dms',
       'discover',
       'nearby',
       'keywords',
       'ranking',
       'search-results',
     ]) {
-      if (name == 'discover') {
+      if (name == 'messages') {
         // 发现和榜单与手机录屏同宽高比，预留系统状态栏和手势区。
         tester.view.physicalSize = const Size(780, 1736);
         tester.view.padding = const FakeViewPadding(top: 84, bottom: 44);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
+        await tester.tap(find.text('消息'));
+      } else if (name == 'message-comments') {
+        await tester.tap(find.text('评论').first);
+      } else if (name == 'message-dms') {
+        await tester.tap(find.text('私信'));
+      } else if (name == 'discover') {
         await tester.tap(find.text('发现'));
       } else if (name == 'nearby') {
         app.settings.applyNearbyPlace('杭州', 30.2936, 120.1614);
@@ -152,7 +161,9 @@ void main() {
       } else if (name == 'ranking') {
         expect(find.text('微博热搜'), findsOneWidget);
       } else {
-        expect(find.byType(StatusCard), findsWidgets);
+        if (!name.startsWith('message-')) {
+          expect(find.byType(StatusCard), findsWidgets);
+        }
         // 文件读取和图片解码运行在真实时钟上，逐帧等待所有图像就绪。
         for (var pass = 0; pass < 50; pass++) {
           final images = tester.widgetList<RawImage>(find.byType(RawImage));

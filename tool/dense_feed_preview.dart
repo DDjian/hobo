@@ -199,20 +199,77 @@ class _PreviewRepo extends Repo {
 
   @override
   Future<NoticeBatch<Status>> atMe(int page, {bool force = false}) async =>
-      const NoticeBatch([]);
+      NoticeBatch(
+        page == 1
+            ? [posts[1], posts[2], posts[3], posts[4], posts[0], posts[5]]
+            : [],
+      );
+
+  @override
+  Future<NoticeBatch<Comment>> atComments(
+    int page, {
+    bool force = false,
+  }) async => NoticeBatch([
+    Comment(
+      id: 'at1',
+      user: posts[1].user,
+      textHtml: '这条路线一起去吗？',
+      createdAt: '8分钟前',
+      status: posts[0],
+    ),
+  ]);
 
   @override
   Future<NoticeBatch<Comment>> commentsToMe(
     int page, {
     bool force = false,
-  }) async => const NoticeBatch([]);
+  }) async => NoticeBatch([
+    for (final (i, text) in [
+      '北门旁边就有公交站，周末见！',
+      '我也去过这条步道，很适合傍晚散步。',
+      '喜欢第三张的光。',
+    ].indexed)
+      Comment(
+        id: 'c$i',
+        user: posts[i].user,
+        textHtml: text,
+        createdAt: '${i * 8 + 3}分钟前',
+        status: posts[i + 1],
+      ),
+  ]);
 
   @override
   Future<NoticeBatch<LikeNotice>> likesToMe(
     int page, {
     String? cursor,
     bool force = false,
-  }) async => const NoticeBatch([]);
+  }) async => NoticeBatch([
+    LikeNotice(
+      id: 'l1',
+      user: posts[1].user,
+      status: posts.first,
+      createdAt: '17分钟前',
+    ),
+  ]);
+
+  @override
+  Future<List<MessageItem>> messages(int page, {bool force = false}) async =>
+      page == 1
+      ? [
+          for (final (i, text) in [
+            '明天早上六点，北门集合。',
+            '路线图发你了，记得带水。',
+            '周末见！',
+          ].indexed)
+            MessageItem(
+              id: 'm$i',
+              user: posts[i].user,
+              text: text,
+              unread: i == 0 ? 1 : 0,
+              createdAt: '${i * 7 + 2}分钟前',
+            ),
+        ]
+      : [];
 
   @override
   Future<User?> profile(String uid, {bool force = false}) async =>
@@ -244,7 +301,8 @@ class _PreviewRepo extends Repo {
   }) async => FeedPage(posts.reversed.toList(), null);
 
   @override
-  Future<List<NearbyPlace>> nearbyCities({bool force = false}) async => const [];
+  Future<List<NearbyPlace>> nearbyCities({bool force = false}) async =>
+      const [];
 
   @override
   Future<List<User>> searchUsers(
