@@ -47,6 +47,22 @@ abstract final class HoboGlyphs {
       'M12 21C10 19.6 2 14.5 2 8.8C2 3 8.7 1 12 5.8C15.3 1 22 3 22 8.8C22 14.5 14 19.6 12 21Z',
     ),
   ]);
+  static const scan = Glyph([
+    GlyphPath(
+      'M3 9V4H9 M15 4H21V9 M3 15V20H9 M15 20H21V15 M2 12H22',
+      role: GlyphRole.line,
+    ),
+  ]);
+  static const drafts = Glyph([
+    GlyphPath(
+      'M2 9 12 2 22 9V20Q22 22 20 22H4Q2 22 2 20Z M4 9.5 12 14 20 9.5 12 4Z',
+    ),
+  ]);
+  static const gear = Glyph([
+    GlyphPath(
+      'M10 2H14L14.7 4.8 17 6 19.8 5.2 22 8.8 19.8 11V13L22 15.2 19.8 18.8 17 18 14.7 19.2 14 22H10L9.3 19.2 7 18 4.2 18.8 2 15.2 4.2 13V11L2 8.8 4.2 5.2 7 6 9.3 4.8Z M12 8.5A3.5 3.5 0 1 0 12 15.5A3.5 3.5 0 1 0 12 8.5Z',
+    ),
+  ]);
   static const readingMenu = Glyph([
     GlyphPath('M3 6H21M3 12H21M3 18H21', role: GlyphRole.line),
   ]);

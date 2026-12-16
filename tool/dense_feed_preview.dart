@@ -25,7 +25,7 @@ Future<void> main() async {
   );
 }
 
-Future<HoboApp> previewApp(Directory dir) async {
+Future<HoboApp> previewApp(Directory dir, {bool signedIn = false}) async {
   final settings = Settings(await SharedPreferences.getInstance())
     ..applyAutoCheckUpdate(false)
     ..applyFeedTab(const FeedTabSelection(FeedTabItem.recommend));
@@ -36,6 +36,14 @@ Future<HoboApp> previewApp(Directory dir) async {
     await _illustration(dir, i);
   }
   final repo = _PreviewRepo(store: store, settings: settings, followTags: tags);
+  if (signedIn) {
+    // 仅用于离线预览侧栏和个人主页，不使用设备上的账号。
+    repo.session = const Session(cookie: 'SUB=preview', uid: 'u1', savedAt: 1);
+    store.saveAccount(
+      Account(uid: 'u1', name: '山野观察室', avatar: _url(0), cookie: 'SUB=preview'),
+    );
+    store.addDraft('日落前的山脊');
+  }
   return HoboApp(
     settings: settings,
     store: store,
@@ -179,6 +187,43 @@ class _PreviewRepo extends Repo {
       ),
     ),
   ];
+
+  @override
+  Future<FeedPage> friends({String? maxId, bool force = false}) async =>
+      FeedPage(posts, null);
+
+  @override
+  Future<List<FollowGroup>> followGroups({bool force = false}) async => const [
+    FollowGroup('hiking', '徒步'),
+  ];
+
+  @override
+  Future<NoticeBatch<Status>> atMe(int page, {bool force = false}) async =>
+      const NoticeBatch([]);
+
+  @override
+  Future<NoticeBatch<Comment>> commentsToMe(
+    int page, {
+    bool force = false,
+  }) async => const NoticeBatch([]);
+
+  @override
+  Future<NoticeBatch<LikeNotice>> likesToMe(
+    int page, {
+    String? cursor,
+    bool force = false,
+  }) async => const NoticeBatch([]);
+
+  @override
+  Future<User?> profile(String uid, {bool force = false}) async =>
+      posts.first.user;
+
+  @override
+  Future<FeedPage> userStatuses(
+    String uid, {
+    String? sinceId,
+    bool force = false,
+  }) async => FeedPage([posts.first], null);
 
   @override
   Future<FeedPage> container(

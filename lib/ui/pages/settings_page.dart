@@ -83,7 +83,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: _accentLabel(settings.accentColor),
                 leading: const GlyphIcon(HoboGlyphs.palette, size: 20),
                 showChevron: true,
-                onPressed: () => _pickAccent(settings),
+                onPressed: () => showAccentPicker(context),
               ),
               HoboRow(
                 title: '卡片跟随壁纸取色',
@@ -224,6 +224,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               HoboRow(
                 title: '底栏「我」显示头像',
+                subtitle: '用于浮岛底栏和平板侧栏',
                 leading: const GlyphIcon(HoboGlyphs.person, size: 20),
                 trailing: Switch(
                   value: settings.profileTabAvatar,
@@ -231,7 +232,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               HoboRow(
-                title: '长按「我」快捷切号',
+                title: settings.compactNavigation && !context.usesNavigationRail
+                    ? '长按侧栏头像快捷切号'
+                    : '长按「我」快捷切号',
                 leading: const GlyphIcon(HoboGlyphs.people, size: 20),
                 trailing: Switch(
                   value: settings.quickSwitchAccount,
@@ -592,14 +595,6 @@ class _SettingsPageState extends State<SettingsPage> {
     pick;
   }
 
-  Future<void> _pickAccent(Settings settings) async {
-    final picked = await showFloatingDialog<int>(
-      context: context,
-      child: _AccentDialog(current: settings.accentColor),
-    );
-    if (picked != null) settings.applyAccentColor(picked);
-  }
-
   Future<void> _pickFeedTabs(Settings settings) async {
     final repo = context.read<Repo>();
     var groups = const <FollowGroup>[];
@@ -919,7 +914,7 @@ class FeedReadingSection extends StatelessWidget {
           '紧凑导航栏',
           settings.compactNavigation,
           settings.applyCompactNavigation,
-          '阅读模式下点频道名切换分组。关闭后恢复双行顶栏和悬浮底栏',
+          '手机左侧右滑打开菜单，点头像进主页。关闭后恢复四项悬浮底栏',
         ),
       ],
     );
@@ -1197,6 +1192,15 @@ class _FeedTabsDialogState extends State<_FeedTabsDialog> {
 }
 
 /// 强调色选择：预设 + 自定义十六进制。
+Future<void> showAccentPicker(BuildContext context) async {
+  final settings = context.read<Settings>();
+  final picked = await showFloatingDialog<int>(
+    context: context,
+    child: _AccentDialog(current: settings.accentColor),
+  );
+  if (picked != null) settings.applyAccentColor(picked);
+}
+
 class _AccentDialog extends StatefulWidget {
   const _AccentDialog({required this.current});
 

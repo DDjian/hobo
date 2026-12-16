@@ -22,7 +22,9 @@ import '../widgets/scroll_anchor.dart';
 
 /// 首页：一条按栏目切换的微博流。顶栏胶囊与信息流共用一条弹簧，左右滑也能翻。
 class FeedPage extends StatefulWidget {
-  const FeedPage({super.key});
+  const FeedPage({super.key, this.onMenu});
+
+  final VoidCallback? onMenu;
 
   @override
   State<FeedPage> createState() => _FeedPageState();
@@ -55,6 +57,7 @@ class _FeedPageState extends State<FeedPage>
   Timer? _saveTimer;
   int _seenHomeTopRequests = 0;
   int _seenHomeRequests = 0;
+  int _seenChannelRequests = 0;
   bool _restoring = false;
   bool _scrollingToTop = false;
   int _scrollToTopEpoch = 0;
@@ -84,6 +87,7 @@ class _FeedPageState extends State<FeedPage>
       _chrome = chrome..addListener(_handleChromeCommand);
       _seenHomeTopRequests = chrome.homeTopRequests;
       _seenHomeRequests = chrome.homeRequests;
+      _seenChannelRequests = chrome.homeChannelRequests;
     }
   }
 
@@ -123,7 +127,15 @@ class _FeedPageState extends State<FeedPage>
     final wantTop = chrome.homeTopRequests != _seenHomeTopRequests;
     _seenHomeRequests = chrome.homeRequests;
     _seenHomeTopRequests = chrome.homeTopRequests;
-    if (wantRefresh) {
+    if (_seenChannelRequests != chrome.homeChannelRequests) {
+      _seenChannelRequests = chrome.homeChannelRequests;
+      final tabs = _tabsFor();
+      final current = tabs.firstWhere(
+        (t) => t.key == _displayedTabKey,
+        orElse: () => tabs.first,
+      );
+      unawaited(_pickChannel(tabs, current));
+    } else if (wantRefresh) {
       chrome.setHidden(false);
       unawaited(_refreshToLatest());
     } else if (wantTop) {
@@ -597,16 +609,18 @@ class _FeedPageState extends State<FeedPage>
               IconButton(
                 tooltip: '功能菜单',
                 icon: const GlyphIcon(HoboGlyphs.readingMenu, size: 22),
-                onPressed: () => showHoboActionSheet(
-                  context,
-                  title: '功能菜单',
-                  actions: [
-                    ('超话', () => openSuperTopicHub(context)),
-                    ('浏览历史', () => openHistory(context)),
-                    ('收藏', () => openFavorites(context)),
-                    ('设置', () => openSettings(context)),
-                  ],
-                ),
+                onPressed:
+                    widget.onMenu ??
+                    () => showHoboActionSheet(
+                      context,
+                      title: '功能菜单',
+                      actions: [
+                        ('超话', () => openSuperTopicHub(context)),
+                        ('浏览历史', () => openHistory(context)),
+                        ('收藏', () => openFavorites(context)),
+                        ('设置', () => openSettings(context)),
+                      ],
+                    ),
               ),
               Expanded(
                 child: GestureDetector(
@@ -764,7 +778,17 @@ class _FeedPageState extends State<FeedPage>
                   height: toolbarHeight,
                   child: Row(
                     children: [
-                      SizedBox(width: compact ? 8 : 16),
+                      if (widget.onMenu != null)
+                        IconButton(
+                          onPressed: widget.onMenu,
+                          tooltip: '功能菜单',
+                          icon: const GlyphIcon(
+                            HoboGlyphs.readingMenu,
+                            size: 22,
+                          ),
+                        )
+                      else
+                        SizedBox(width: compact ? 8 : 16),
                       PressScale(
                         scale: 0.88,
                         child: IconButton.filled(
@@ -785,17 +809,18 @@ class _FeedPageState extends State<FeedPage>
                         ),
                       ),
                       const Spacer(),
-                      PressScale(
-                        scale: 0.88,
-                        child: IconButton(
-                          onPressed: () => openSuperTopicHub(context),
-                          tooltip: '超话',
-                          icon: GlyphIcon(
-                            HoboGlyphs.superTopic,
-                            size: iconSize,
+                      if (widget.onMenu == null)
+                        PressScale(
+                          scale: 0.88,
+                          child: IconButton(
+                            onPressed: () => openSuperTopicHub(context),
+                            tooltip: '超话',
+                            icon: GlyphIcon(
+                              HoboGlyphs.superTopic,
+                              size: iconSize,
+                            ),
                           ),
                         ),
-                      ),
                       PressScale(
                         scale: 0.88,
                         child: IconButton(

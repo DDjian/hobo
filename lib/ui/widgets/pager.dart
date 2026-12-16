@@ -341,7 +341,11 @@ class _HoboPagerState extends State<HoboPager> {
             enabled: near,
             child: Transform.translate(
               offset: Offset((index - page) * _width, 0),
-              child: RepaintBoundary(child: widget.children[index]),
+              // 同一条微博可能同时出现在多个频道，只有当前页参与图片转场。
+              child: HeroMode(
+                enabled: active,
+                child: RepaintBoundary(child: widget.children[index]),
+              ),
             ),
           ),
         ),

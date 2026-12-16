@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart' show DrawerControllerState;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -18,10 +19,11 @@ import 'pages/search_page.dart';
 import 'routes.dart';
 import 'widgets/common.dart';
 import 'widgets/glyphs.dart';
+import 'widgets/home_drawer.dart';
 import 'widgets/remote_image.dart';
 import 'widgets/update_dialog.dart';
 
-/// 应用外壳：四栏页面 + 居中的四格底栏。
+/// 紧凑底栏使用三个入口，浮岛和大屏侧栏保留原来的四个入口。
 class HoboShell extends StatefulWidget {
   const HoboShell({super.key});
 
@@ -30,7 +32,9 @@ class HoboShell extends StatefulWidget {
 }
 
 class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
+  // 页面顺序固定，切换导航样式时保持消息、发现各自的选中状态和滚动位置。
   int _index = 0;
+  final _drawer = GlobalKey<DrawerControllerState>();
 
   /// 平板双栏右侧那半边的状态：跨栏切换不丢，返回键也先落到它身上。
   final DetailPaneController _detailPane = DetailPaneController();
@@ -166,7 +170,9 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
         for (var i = 0; i < accounts.length; i++)
           HoboChoice(
             value: i,
-            label: accounts[i].name.isEmpty ? accounts[i].uid : accounts[i].name,
+            label: accounts[i].name.isEmpty
+                ? accounts[i].uid
+                : accounts[i].name,
             subtitle: accounts[i].uid == current ? '当前账号' : accounts[i].uid,
             leading: Avatar(url: accounts[i].avatar, size: 30),
             selected: accounts[i].uid == current,
@@ -237,9 +243,20 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
         );
     final dockAvatar = profileTabAvatar && hasSession ? ownAvatar : '';
     final compact = context.select<Settings, bool>((s) => s.compactNavigation);
-    final destinations = [
-      const NavigationDockDestination(glyph: HoboGlyphs.home, label: '微博'),
-      const NavigationDockDestination(glyph: HoboGlyphs.explore, label: '发现'),
+    final drawer = compact && !context.usesNavigationRail;
+    final order = drawer ? const [0, 2, 1] : const [0, 1, 2, 3];
+    if (drawer && _index == 3) _index = 0;
+    final selected = order.indexOf(_index);
+    void select(int index) => _onDockSelected(order[index]);
+    final items = [
+      NavigationDockDestination(
+        glyph: HoboGlyphs.home,
+        label: drawer ? '首页' : '微博',
+      ),
+      NavigationDockDestination(
+        glyph: drawer ? Glyphs.search : HoboGlyphs.explore,
+        label: '发现',
+      ),
       const NavigationDockDestination(glyph: HoboGlyphs.messages, label: '消息'),
       NavigationDockDestination(
         glyph: HoboGlyphs.person,
@@ -247,15 +264,26 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
         icon: dockAvatar.isEmpty ? null : Avatar(url: dockAvatar, size: 28),
       ),
     ];
+    final destinations = [for (final i in order) items[i]];
     final pages = <Widget>[
-      FeedPage(key: ValueKey('feed-$uid')),
+      FeedPage(
+        key: ValueKey('feed-$uid'),
+        onMenu: drawer ? () => _drawer.currentState?.open() : null,
+      ),
       const SearchPage(showBack: false),
       const MessagesPage(),
-      hasSession
-          ? ProfilePage(key: ValueKey('me-$uid'), showBack: false)
-          : const _GuestMePage(),
+      if (!drawer)
+        hasSession
+            ? ProfilePage(key: ValueKey('me-$uid'), showBack: false)
+            : const _GuestMePage(),
     ];
-    final tabs = IndexedStack(index: _index, children: pages);
+    final tabs = IndexedStack(
+      index: _index,
+      children: [
+        for (final (i, page) in pages.indexed)
+          HeroMode(enabled: i == _index, child: page),
+      ],
+    );
     // 10 寸以上的平板（短边 ≥ 600dp 且够宽）把详情放右栏：左列表点一条，
     // 右栏就地展开，来回比较不用退页面。手机形态这个分支不存在。
     final twoPane = context.canShowTwoPane;
@@ -266,6 +294,10 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (ModalRoute.of(context)?.willHandlePopInternally == true) {
+          _drawer.currentState?.close();
+          return;
+        }
         if (twoPane && _detailPane.hasContent) {
           _detailPane.handleBack();
           return;
@@ -274,60 +306,74 @@ class _HoboShellState extends State<HoboShell> with WidgetsBindingObserver {
       },
       child: Surface(
         color: SurfaceLevel.page.colorOf(context.colorScheme),
-        child: AdaptiveShellScaffold(
-          body: BottomInsetScope(
-            inset: context.usesNavigationRail
-                ? 0
-                : compact
-                ? compactDockHeight + MediaQuery.paddingOf(context).bottom
-                : NavigationDock.insetOf(context),
-            child: buildShellContent(
-              twoPane: twoPane,
-              pane: _detailPane,
-              master: tabs,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AdaptiveShellScaffold(
+              body: BottomInsetScope(
+                inset: context.usesNavigationRail
+                    ? 0
+                    : compact
+                    ? compactDockHeight + MediaQuery.paddingOf(context).bottom
+                    : NavigationDock.insetOf(context),
+                child: buildShellContent(
+                  twoPane: twoPane,
+                  pane: _detailPane,
+                  master: tabs,
+                ),
+              ),
+              destinations: destinations,
+              selectedIndex: selected,
+              onSelected: select,
+              // 单击当前「微博」平滑回顶、双击回顶刷新、长按切账号：底栏与侧栏共用同一套探针。
+              onReselected: _onNavReselected,
+              onDoubleTap: _onNavDoubleTap,
+              onLongPress: _onNavLongPress,
+              // 双栏时两栏各自够窄，再把整对框进 840 的内容列只会浪费平板给的空间。
+              capped: !twoPane,
+              tintSelection:
+                  blurEffects && dockGlassStyle == DockGlassPreset.crystal,
+              glassStyle: glassStyle,
+              // 滚动隐藏只对底栏有意义：侧栏收起来等于把导航收没了。
+              dockWrapper: (context, dock) => Selector<ChromeController, bool>(
+                selector: (_, chrome) => chrome.hidden,
+                child: compact
+                    ? CompactDock(
+                        destinations: destinations,
+                        selectedIndex: selected,
+                        onSelected: select,
+                        onReselected: _onNavReselected,
+                        onDoubleTap: _onNavDoubleTap,
+                        onLongPress: _onNavLongPress,
+                      )
+                    : dock,
+                builder: (_, hidden, child) => AnimatedSlide(
+                  offset: hidden ? const Offset(0, 1) : Offset.zero,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: compact
+                      ? ExcludeSemantics(
+                          excluding: hidden,
+                          child: IgnorePointer(ignoring: hidden, child: child),
+                        )
+                      : AnimatedLiquidGlassFade(
+                          opacity: hidden ? 0 : 1,
+                          duration: const Duration(milliseconds: 160),
+                          child: child,
+                        ),
+                ),
+              ),
             ),
-          ),
-          destinations: destinations,
-          selectedIndex: _index,
-          onSelected: _onDockSelected,
-          // 单击当前「微博」平滑回顶、双击回顶刷新、长按切账号：底栏与侧栏共用同一套探针。
-          onReselected: _onNavReselected,
-          onDoubleTap: _onNavDoubleTap,
-          onLongPress: _onNavLongPress,
-          // 双栏时两栏各自够窄，再把整对框进 840 的内容列只会浪费平板给的空间。
-          capped: !twoPane,
-          tintSelection:
-              blurEffects && dockGlassStyle == DockGlassPreset.crystal,
-          glassStyle: glassStyle,
-          // 滚动隐藏只对底栏有意义：侧栏收起来等于把导航收没了。
-          dockWrapper: (context, dock) => Selector<ChromeController, bool>(
-            selector: (_, chrome) => chrome.hidden,
-            child: compact
-                ? CompactDock(
-                    destinations: destinations,
-                    selectedIndex: _index,
-                    onSelected: _onDockSelected,
-                    onReselected: _onNavReselected,
-                    onDoubleTap: _onNavDoubleTap,
-                    onLongPress: _onNavLongPress,
-                  )
-                : dock,
-            builder: (_, hidden, child) => AnimatedSlide(
-              offset: hidden ? const Offset(0, 1) : Offset.zero,
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              child: compact
-                  ? ExcludeSemantics(
-                      excluding: hidden,
-                      child: IgnorePointer(ignoring: hidden, child: child),
-                    )
-                  : AnimatedLiquidGlassFade(
-                      opacity: hidden ? 0 : 1,
-                      duration: const Duration(milliseconds: 160),
-                      child: child,
-                    ),
-            ),
-          ),
+            if (drawer)
+              HomeDrawer(
+                controller: _drawer,
+                onSwitchAccount: _quickSwitchAccount,
+                onGroups: () {
+                  _onDockSelected(0);
+                  context.read<ChromeController>().requestHomeChannels();
+                },
+              ),
+          ],
         ),
       ),
     );
@@ -488,10 +534,9 @@ class _DetailPlaceholder extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               '点左边任意一条看详情',
-              style: AppTextStyle.subheadline.of(context).copyWith(
-                fontSize: 14,
-                color: scheme.onSurfaceVariant,
-              ),
+              style: AppTextStyle.subheadline
+                  .of(context)
+                  .copyWith(fontSize: 14, color: scheme.onSurfaceVariant),
             ),
           ],
         ),

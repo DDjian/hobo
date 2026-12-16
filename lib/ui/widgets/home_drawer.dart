@@ -1,0 +1,366 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart'
+    show
+        DefaultMaterialLocalizations,
+        DrawerAlignment,
+        DrawerController,
+        DrawerControllerState,
+        MaterialLocalizations;
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../data/models.dart';
+import '../../data/repo.dart';
+import '../../data/settings.dart';
+import '../../data/system_browser.dart';
+import '../pages/settings_page.dart';
+import '../routes.dart';
+import 'common.dart';
+import 'glyphs.dart';
+import 'reading_style.dart';
+import 'remote_image.dart';
+
+/// 仅将抽屉手势和返回栈交给 Flutter，菜单继续使用 Hobo 的主题与控件。
+class HomeDrawer extends StatelessWidget {
+  const HomeDrawer({
+    super.key,
+    required this.controller,
+    required this.onSwitchAccount,
+    required this.onGroups,
+  });
+
+  final GlobalKey<DrawerControllerState> controller;
+  final VoidCallback onSwitchAccount;
+  final VoidCallback onGroups;
+
+  @override
+  Widget build(BuildContext context) {
+    return Localizations.override(
+      context: context,
+      delegates: const [_DrawerDelegate()],
+      child: DrawerController(
+        key: controller,
+        alignment: DrawerAlignment.start,
+        dragStartBehavior: DragStartBehavior.down,
+        // 留出系统返回手势的宽度，手指稍靠内也能打开抽屉。
+        edgeDragWidth: MediaQuery.systemGestureInsetsOf(context).left + 44,
+        scrimColor: const Color(0x99000000),
+        child: _Menu(
+          navigationContext: context,
+          close: () => controller.currentState?.close(),
+          onSwitchAccount: onSwitchAccount,
+          onGroups: onGroups,
+        ),
+      ),
+    );
+  }
+}
+
+class _DrawerStrings extends DefaultMaterialLocalizations {
+  const _DrawerStrings();
+
+  @override
+  String get modalBarrierDismissLabel => '关闭菜单';
+}
+
+class _DrawerDelegate extends LocalizationsDelegate<MaterialLocalizations> {
+  const _DrawerDelegate();
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<MaterialLocalizations> load(Locale locale) =>
+      SynchronousFuture(const _DrawerStrings());
+
+  @override
+  bool shouldReload(_DrawerDelegate old) => false;
+}
+
+class _Menu extends StatelessWidget {
+  const _Menu({
+    required this.navigationContext,
+    required this.close,
+    required this.onSwitchAccount,
+    required this.onGroups,
+  });
+
+  // 菜单关闭后会卸载，后续弹窗、扫码回调使用外层仍挂载的上下文。
+  final BuildContext navigationContext;
+  final VoidCallback close;
+  final VoidCallback onSwitchAccount;
+  final VoidCallback onGroups;
+
+  static Future<void> _scan(BuildContext context) async {
+    final opened = await SystemBrowser.open(
+      'intent://com.xiaomi.scanner/main#Intent;scheme=scanner;package=com.xiaomi.scanner;end',
+    );
+    if (!opened && context.mounted) {
+      showHoboToast(context, '未找到小米扫一扫，请使用系统相机扫码');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = context.watch<Repo>();
+    final settings = context.read<Settings>();
+    final quickSwitch = context.select<Settings, bool>(
+      (s) => s.quickSwitchAccount,
+    );
+    final uid = repo.hasSession() ? repo.session!.uid : '';
+    final account = uid.isEmpty
+        ? null
+        : repo.store.accounts().where((a) => a.uid == uid).firstOrNull;
+    final name = uid.isEmpty
+        ? '登录微博'
+        : account?.name.isNotEmpty == true
+        ? account!.name
+        : uid;
+    final avatar = account?.avatar ?? '';
+    final drafts = repo.store.drafts().length;
+    final dark = context.colorScheme.brightness == Brightness.dark;
+    final ink = context.readingInk;
+    final iconColor = dark
+        ? context.colorScheme.onSurfaceVariant
+        : const Color(0xFF646464);
+    final style = AppTextStyle.body
+        .of(context)
+        .copyWith(fontSize: 15, height: 1.25, color: ink);
+    void profile() => uid.isEmpty
+        ? openLogin(navigationContext)
+        : openUserById(navigationContext, uid);
+    void toggle(bool value) => settings.applyDarkMode(value ? 2 : 1);
+    void navigate(VoidCallback action) {
+      close();
+      action();
+    }
+
+    void more() => showHoboActionSheet(
+      navigationContext,
+      title: '其他功能',
+      actions: [
+        ('账号管理', () => openAccounts(navigationContext)),
+        ('附近微博', () => openNearby(navigationContext)),
+        ('热搜榜', () => openHotBoard(navigationContext)),
+        ('字体与字号', () => openFontSettings(navigationContext)),
+        ('关于 Hobo', () => openAbout(navigationContext)),
+      ],
+    );
+    final width = math.min(360.0, MediaQuery.sizeOf(context).width * .75);
+
+    Widget accountHeader(double height) {
+      final avatarSize = (height * .46).clamp(42.0, 56.0);
+      return SizedBox(
+        height: height,
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                button: true,
+                label: uid.isEmpty ? '登录微博' : '个人主页',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => navigate(profile),
+                  onLongPress: uid.isNotEmpty && quickSwitch
+                      ? () => navigate(onSwitchAccount)
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (avatar.isNotEmpty)
+                          Avatar(url: avatar, size: avatarSize)
+                        else
+                          Container(
+                            width: avatarSize,
+                            height: avatarSize,
+                            decoration: BoxDecoration(
+                              color: context.insetPaper,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Center(
+                              child: GlyphIcon(
+                                HoboGlyphs.person,
+                                color: iconColor,
+                                size: avatarSize * .65,
+                                fill: 1,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 8),
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.only(top: avatarSize),
+              child: IconButton(
+                tooltip: '账号管理',
+                onPressed: () =>
+                    navigate(() => openAccounts(navigationContext)),
+                icon: GlyphIcon(
+                  Glyphs.caretDown,
+                  size: 18,
+                  fill: 1,
+                  color: iconColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget item(
+      Glyph icon,
+      String label,
+      VoidCallback action, {
+      Widget? trailing,
+      bool keepOpen = false,
+    }) {
+      return Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: keepOpen ? action : () => navigate(action),
+          child: Row(
+            children: [
+              const SizedBox(width: 17),
+              GlyphIcon(icon, size: 23, fill: 1, color: iconColor),
+              SizedBox(width: width < 265 ? 18 : 32),
+              Expanded(
+                child: Text(
+                  label,
+                  style: style,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ?trailing,
+              const SizedBox(width: 16),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final entries = [
+      item(HoboGlyphs.like, '赞和评论', () => openNoticeCenter(navigationContext)),
+      item(HoboGlyphs.star, '我的收藏', () => openFavorites(navigationContext)),
+      item(HoboGlyphs.edit, '我的微博', profile),
+      item(HoboGlyphs.people, '我的分组', onGroups),
+      item(
+        HoboGlyphs.superTopic,
+        '关注的话题',
+        () => openSuperTopicHub(navigationContext),
+      ),
+      item(
+        HoboGlyphs.drafts,
+        '草稿箱',
+        () => openDrafts(navigationContext),
+        trailing: drafts == 0
+            ? null
+            : Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: .65),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '$drafts',
+                  style: style.copyWith(
+                    color: const Color(0xFFFFFFFF),
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+      ),
+      item(HoboGlyphs.list, '其他功能', more),
+      item(HoboGlyphs.scan, '扫一扫', () => _scan(navigationContext)),
+      item(
+        HoboGlyphs.person,
+        '我的好友',
+        () => uid.isEmpty
+            ? openLogin(navigationContext)
+            : openRelations(
+                navigationContext,
+                uid: uid,
+                name: '我',
+                kind: RelationKind.following,
+              ),
+      ),
+      item(HoboGlyphs.clock, '浏览记录', () => openHistory(navigationContext)),
+      item(HoboGlyphs.gear, '设置', () => openSettings(navigationContext)),
+      item(
+        HoboGlyphs.moon,
+        '夜间模式',
+        () => toggle(!dark),
+        keepOpen: true,
+        trailing: Transform.scale(
+          scale: .76,
+          child: Switch(value: dark, onChanged: toggle, semanticLabel: '夜间模式'),
+        ),
+      ),
+      item(
+        HoboGlyphs.palette,
+        '主题风格',
+        () => showAccentPicker(navigationContext),
+      ),
+    ];
+    return Semantics(
+      scopesRoute: true,
+      explicitChildNodes: true,
+      namesRoute: true,
+      label: '功能菜单',
+      child: SizedBox(
+        key: const ValueKey('home-drawer'),
+        width: width,
+        height: double.infinity,
+        child: ColoredBox(
+          color: context.paper,
+          child: SafeArea(
+            right: false,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final height = constraints.maxHeight;
+                final font = MediaQuery.textScalerOf(context).scale(15);
+                final header =
+                    (height * .153).clamp(96.0, 132.0) +
+                    math.max(0.0, font - 15);
+                final row = math.max(
+                  (height - header) / entries.length,
+                  math.max(42.0, font * 1.25 + 12),
+                );
+                return SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: Column(
+                    children: [
+                      accountHeader(header),
+                      for (final entry in entries)
+                        SizedBox(height: row, child: entry),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

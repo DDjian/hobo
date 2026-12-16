@@ -35,7 +35,7 @@ void main() {
         fonts.addFont(File(path).readAsBytes().then(ByteData.sublistView));
       }
       await fonts.load();
-      return previewApp(dir);
+      return previewApp(dir, signedIn: true);
     }))!;
     addTearDown(() {
       app.repo.dispose();
@@ -48,12 +48,17 @@ void main() {
       'collapsed',
       'card',
       'reading',
+      'drawer',
       'repost',
       'original',
       'album',
       'album-detail',
     ]) {
-      if (name == 'repost') {
+      if (name == 'drawer') {
+        await tester.dragFrom(const Offset(28, 360), const Offset(280, 0));
+      } else if (name == 'repost') {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         await tester.tap(find.byType(WeiboText).at(1));
       } else if (name == 'original') {
         await tester.tap(find.byType(RetweetBlock));

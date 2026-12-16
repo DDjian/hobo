@@ -6,6 +6,9 @@ import 'package:hobo/data/font_scale.dart';
 import 'package:hobo/data/models.dart';
 import 'package:hobo/data/settings.dart';
 import 'package:hobo/ui/localizations.dart';
+import 'package:hobo/ui/pages/messages_page.dart';
+import 'package:hobo/ui/pages/profile_page.dart';
+import 'package:hobo/ui/pages/search_page.dart';
 import 'package:hobo/ui/pages/settings_page.dart';
 import 'package:hobo/ui/shell.dart';
 import 'package:hobo/ui/theme.dart';
@@ -318,6 +321,102 @@ void main() {
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(Settings(prefs).compactNavigation, isFalse);
+  });
+
+  testWidgets('三栏顺序与切换、侧滑抽屉、头像和返回键', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(369, 822);
+    tester.view.padding = const FakeViewPadding(top: 42, bottom: 22);
+    final dir = Directory.systemTemp.createTempSync('hobo-drawer-test-');
+    final app = (await tester.runAsync(() => previewApp(dir, signedIn: true)))!;
+    addTearDown(() async {
+      app.repo.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    final dock = find.byType(CompactDock);
+    final menu = find.byKey(const ValueKey('home-drawer'));
+    final labels = find.descendant(of: dock, matching: find.byType(Text));
+    expect(tester.widgetList<Text>(labels).map((t) => t.data), [
+      '首页',
+      '消息',
+      '发现',
+    ]);
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(labels.at(1));
+    expect(find.byType(MessagesPage), findsOneWidget);
+    await tap(labels.at(2));
+    expect(find.byType(SearchPage), findsOneWidget);
+    app.settings.applyCompactNavigation(false);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPage), findsOneWidget);
+    expect(
+      tester.widget<NavigationDock>(find.byType(NavigationDock)).destinations,
+      hasLength(4),
+    );
+    app.settings.applyCompactNavigation(true);
+    await tester.pumpAndSettle();
+    expect(tester.widget<CompactDock>(dock).selectedIndex, 2);
+    await tap(labels.first);
+    await tester.dragFrom(const Offset(30, 400), const Offset(245, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(menu).width, closeTo(369 * .75, .1));
+    expect(find.text('主题风格').hitTestable(), findsOneWidget);
+    final scroll = find.descendant(of: menu, matching: find.byType(Scrollable));
+    expect(
+      tester.state<ScrollableState>(scroll).position.maxScrollExtent,
+      closeTo(0, .01),
+    );
+    expect(find.text('1').hitTestable(), findsOneWidget);
+    expect(app.settings.feedTab.item, FeedTabItem.recommend);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    expect(find.text('退出 Hobo?'), findsNothing);
+    await tap(find.byTooltip('功能菜单'));
+    await tap(find.descendant(of: menu, matching: find.byType(Avatar)));
+    expect(tester.widget<ProfilePage>(find.byType(ProfilePage)).uid, 'u1');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    await tap(find.byTooltip('功能菜单'));
+    await tap(find.text('我的分组'));
+    expect(find.text('徒步'), findsOneWidget);
+    await tap(find.text('取消'));
+    await tap(find.byTooltip('功能菜单'));
+    await tap(find.text('夜间模式'));
+    expect(app.settings.darkMode, 2);
+    expect(menu, findsOneWidget);
+    await tester.tapAt(const Offset(340, 315));
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    await tester.dragFrom(const Offset(100, 360), const Offset(235, 0));
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    expect(app.settings.feedTab.item, FeedTabItem.follow);
+    await tap(find.byTooltip('功能菜单'));
+    await tap(find.text('其他功能'));
+    await tap(find.text('账号管理'));
+    expect(find.text('账号'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(320, 540);
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('功能菜单'));
+    await tester.drag(scroll, const Offset(0, -260));
+    await tester.pumpAndSettle();
+    expect(find.text('主题风格').hitTestable(), findsOneWidget);
+    await tester.dragFrom(const Offset(200, 340), const Offset(-180, 0));
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('真实首页预览：导航避开手势条，随滚动隐藏，切回浮岛保留列表', (tester) async {

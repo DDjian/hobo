@@ -9,6 +9,14 @@ class ChromeController extends ChangeNotifier {
   bool _hidden = false;
   int _homeTopRequests = 0;
   int _homeRequests = 0;
+  int _homeChannelRequests = 0;
+
+  int get homeChannelRequests => _homeChannelRequests;
+
+  void requestHomeChannels() {
+    _homeChannelRequests++;
+    notifyListeners();
+  }
 
   bool get hidden => _hidden;
 
