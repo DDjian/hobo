@@ -335,6 +335,7 @@ class CommentTile extends StatelessWidget {
                         total: replyTotal,
                         authorId: authorId,
                         onOpenReplies: onOpenReplies,
+                        onLink: onLink,
                         level: SurfaceLevel.page,
                       )
                     else if (onOpenReplies != null)
@@ -480,6 +481,7 @@ class CommentTile extends StatelessWidget {
         WeiboText(
           html: comment.textHtml,
           linkColor: reading ? context.readingLink : null,
+          hasCommentPics: comment.pics.isNotEmpty,
           style: style,
           onLink: onLink,
           maxLines: 40,
@@ -502,6 +504,7 @@ class CommentTile extends StatelessWidget {
             html: _replyHtml(comment.reply!),
             maxLines: 3,
             onLink: onLink,
+            hasCommentPics: comment.reply!.pics.isNotEmpty,
             style: context.tuneText(
               AppTextStyle.footnote,
               FontCategory.subcomment,
@@ -522,6 +525,7 @@ class CommentTile extends StatelessWidget {
             total: comment.replyCount,
             authorId: authorId,
             onOpenReplies: onOpenReplies,
+            onLink: onLink,
           ),
         ] else if (showReplies &&
             inlineReplies &&
@@ -819,12 +823,14 @@ class _ReplyBlock extends StatelessWidget {
     required this.total,
     required this.authorId,
     this.onOpenReplies,
+    this.onLink,
     this.level = SurfaceLevel.card,
     this.reading = false,
   });
 
   final bool reading;
   final List<Comment> replies;
+  final ValueChanged<String>? onLink;
   final int total;
   final String authorId;
   final VoidCallback? onOpenReplies;
@@ -835,6 +841,35 @@ class _ReplyBlock extends StatelessWidget {
   /// 块色取的是这个层级的下一档。融合样式若仍按 card 起跳，浅色主题下
   /// `block` 与 `page` 是同一个颜色，看起来就像「楼中楼没有背景」。
   final SurfaceLevel level;
+
+  Widget _replyText(Comment reply, TextStyle style, TextSpan prefix) {
+    // 楼中楼通常是整块可点的纯文本。保留配图链接，点标签仍交给原来的看图入口。
+    if (reply.textHtml.contains(commentMediaLabel)) {
+      return WeiboText(
+        html: reply.textHtml,
+        prefix: prefix,
+        style: style,
+        linkColor: style.color,
+        hasCommentPics: reply.pics.isNotEmpty,
+        onLinkSegment: onLink == null
+            ? null
+            : (url, text) {
+                if (isCommentMediaLink(text, url)) {
+                  onLink!(url);
+                } else {
+                  onOpenReplies?.call();
+                }
+              },
+        maxLines: 3,
+      );
+    }
+    return Text.rich(
+      TextSpan(children: [prefix, TextSpan(text: reply.plainText, style: style)]),
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.start,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -891,7 +926,9 @@ class _ReplyBlock extends StatelessWidget {
                         if (i > 0) SizedBox(height: reading ? 3 : 6),
                         SizedBox(
                           width: double.infinity,
-                          child: Text.rich(
+                          child: _replyText(
+                            replies[i],
+                            bodyStyle,
                             TextSpan(
                               children: [
                                 TextSpan(
@@ -929,15 +966,8 @@ class _ReplyBlock extends StatelessWidget {
                                     ),
                                   ),
                                 TextSpan(text: '：', style: bodyStyle),
-                                TextSpan(
-                                  text: replies[i].plainText,
-                                  style: bodyStyle,
-                                ),
                               ],
                             ),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.start,
                           ),
                         ),
                       ],

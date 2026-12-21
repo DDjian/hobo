@@ -256,4 +256,19 @@ void main() {
     );
     expect(viewer.maxScale, LongImageFit.defaultMaxScale);
   });
+
+  testWidgets('长图打开同样默认藏遮罩，单击显隐不会打断可读缩放', (tester) async {
+    await openViewer(tester, const [_longPic]);
+    final before = viewerOf(tester).transformationController!.value.clone();
+
+    expect(find.byTooltip('保存图片').hitTestable(), findsNothing);
+    await tester.tapAt(const Offset(400, 300));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('保存图片').hitTestable(), findsOneWidget);
+
+    final after = viewerOf(tester).transformationController!.value;
+    expect(_scale(after), closeTo(_scale(before), 0.001));
+    expect(_translationY(after), closeTo(_translationY(before), 0.001));
+  });
 }

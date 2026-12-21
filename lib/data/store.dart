@@ -146,7 +146,7 @@ class Store {
       cookie = CookieVault.header(cookies, 'm.weibo.cn');
     }
     // 只有 SUB 在才算登录：服务端删掉 SUB 以后剩下的都是空壳。
-    if (!cookie.contains('SUB=')) return null;
+    if (!CookieVault.hasSub(cookie)) return null;
     return Session(
       cookie: cookie,
       uid: o['uid']?.toString() ?? '',
@@ -223,25 +223,23 @@ class Store {
     _write('session.json', o);
   }
 
-  /// 只更新 cookie 表：网页端每次响应都可能滚动下发 `SUB` / `ALF`，收到就落盘，
-  /// 同时把多域 cookie 同步写回对应账号记录，切号回来时不会丢 `.weibo.com` 等域。
-  void updateCookies(Map<String, String> cookies) {
+  /// CookieVault.absorb 返回的是完整快照。缺失的域和空表都代表删除，
+  /// 会话与账号表必须一起替换，不能再与旧表合并或回退到旧请求头。
+  Session? updateCookies(Map<String, String> cookies) {
     final o = _readObject('session.json');
-    if (o.isEmpty) return;
-    final merged = <String, String>{..._cookieMap(o['cookies']), ...cookies};
-    final header = CookieVault.header(merged, 'm.weibo.cn');
-    o['cookies'] = merged;
-    if (header.isNotEmpty) o['cookie'] = header;
+    if (o.isEmpty) return null;
+    var header = CookieVault.header(cookies, 'm.weibo.cn');
+    // 登录时可能只有桌面域的 SUB，续期沿用登录时的跨域补全规则。
+    if (!CookieVault.hasSub(header)) {
+      header = CookieVault.authHeader(cookies, 'm.weibo.cn');
+    }
+    o['cookies'] = Map<String, String>.of(cookies);
+    o['cookie'] = header;
     o['savedAt'] = DateTime.now().millisecondsSinceEpoch;
     _write('session.json', o, flush: true);
     final uid = o['uid']?.toString() ?? '';
-    if (uid.isNotEmpty) {
-      updateAccountCookies(
-        uid,
-        merged,
-        cookie: header.isNotEmpty ? header : o['cookie']?.toString(),
-      );
-    }
+    updateAccountCookies(uid, cookies, cookie: header);
+    return session();
   }
 
   void clearSession() {
@@ -286,7 +284,7 @@ class Store {
       if (cookie.isEmpty && cookies.isNotEmpty) {
         cookie = CookieVault.header(cookies, 'm.weibo.cn');
       }
-      if (cookie.isEmpty) continue;
+      if (!CookieVault.hasSub(cookie)) continue;
       out.add(
         Account(
           uid: o['uid']?.toString() ?? '',
@@ -332,7 +330,7 @@ class Store {
     Map<String, String> cookies, {
     String? cookie,
   }) {
-    if (uid.isEmpty || cookies.isEmpty) return;
+    if (uid.isEmpty) return;
     final existing = _readArray('accounts.json');
     if (existing.isEmpty) return;
     var changed = false;
@@ -341,9 +339,7 @@ class Store {
       if (raw['uid']?.toString() == uid) {
         final copy = Map<String, dynamic>.from(raw);
         copy['cookies'] = Map<String, String>.from(cookies);
-        if (cookie != null && cookie.isNotEmpty) {
-          copy['cookie'] = cookie;
-        }
+        copy['cookie'] = cookie ?? CookieVault.header(cookies, 'm.weibo.cn');
         out.add(copy);
         changed = true;
       } else {

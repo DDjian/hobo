@@ -249,6 +249,20 @@ void main() {
   });
 
   group('Cookie 表', () {
+    test('按实际日期判断过期，Max-Age 优先；同域其他项保持不变', () {
+      const past = 'Wed, 21 Oct 2015 07:28:00 GMT';
+      final table = CookieVault.absorb(
+        CookieVault.seed('SUB=keep; old=1; renew=1; dashed=1'),
+        Uri.parse('https://m.weibo.cn/'),
+        [
+          'old=gone; Domain=.weibo.cn; Expires=$past',
+          'dashed=gone; Domain=.weibo.cn; Expires=Thu, 01-Jan-1970 00:00:00 GMT',
+          'renew=2; Expires=$past; Max-Age=3600; Domain=.weibo.cn',
+        ],
+      );
+      expect(table, {'.weibo.cn': 'SUB=keep\nrenew=2'});
+    });
+
     test('Set-Cookie 按域名合并，同名覆盖，空值删除', () {
       var table = CookieVault.seed('SUB=abc; SUBP=def');
       expect(CookieVault.header(table, 'm.weibo.cn'), 'SUB=abc; SUBP=def');

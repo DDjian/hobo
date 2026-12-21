@@ -78,6 +78,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> showChrome(WidgetTester tester) async {
+    await tester.tap(find.byType(InteractiveViewer).first);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('有正文时浮出简略框，点一下把当前页交给调用方', (tester) async {
     final handle = tester.ensureSemantics();
     var tapped = -1;
@@ -89,6 +95,7 @@ void main() {
         onOpenStatus: (index) => tapped = index,
       ),
     );
+    await showChrome(tester);
 
     expect(find.textContaining('跨境赌博防治条例'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('查看微博正文')), findsOneWidget);
@@ -107,6 +114,7 @@ void main() {
         onOpenStatus: (_) {},
       ),
     );
+    await showChrome(tester);
 
     expect(find.text('第一段 第二段'), findsOneWidget);
   });
@@ -120,6 +128,7 @@ void main() {
         onOpenStatus: (_) {},
       ),
     );
+    await showChrome(tester);
 
     final caption = tester.getRect(find.text('底部这块正文'));
     final pill = tester.getRect(find.text('保存全部 (2)'));
@@ -132,6 +141,7 @@ void main() {
   testWidgets('没有正文就不占版面', (tester) async {
     final handle = tester.ensureSemantics();
     await pumpViewer(tester, const ImageViewerPage(pics: _pics));
+    await showChrome(tester);
 
     expect(find.bySemanticsLabel(RegExp('查看微博正文')), findsNothing);
     handle.dispose();

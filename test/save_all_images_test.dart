@@ -177,6 +177,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byType(InteractiveViewer).first);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
       expect(find.textContaining('保存全部'), findsNothing);
 
       final step2 = Completer<void>();
@@ -190,6 +193,7 @@ void main() {
       await tester.pumpWidget(
         wrapHost(
           ImageViewerPage(
+            key: const ValueKey('multi-image-viewer'),
             pics: pics,
             batchSaver: (items, onProgress) async {
               onProgress(1, items.length);
@@ -204,7 +208,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // 打开时遮罩默认隐藏，单击图片后再操作底部保存入口。
+      await tester.tap(find.byType(InteractiveViewer).first);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
       expect(find.text('保存全部 (3)'), findsOneWidget);
+      expect(find.byTooltip('更多选项').hitTestable(), findsOneWidget);
 
       await tester.tap(find.text('保存全部 (3)'));
       await tester.pump();
@@ -276,6 +285,49 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('一键保存所有图片（2 张）'), findsOneWidget);
       expect(find.text('查看编辑历史'), findsOneWidget);
+    });
+
+    testWidgets('长按菜单「查看原图」进入看图页同样默认隐藏，单击后可用下载入口', (
+      tester,
+    ) async {
+      const pics = [
+        Pic(
+          thumb: 'https://wx1.sinaimg.cn/orj360/a.jpg',
+          large: 'https://wx1.sinaimg.cn/large/a.jpg',
+        ),
+        Pic(
+          thumb: 'https://wx1.sinaimg.cn/orj360/b.jpg',
+          large: 'https://wx1.sinaimg.cn/large/b.jpg',
+        ),
+      ];
+      await tester.pumpWidget(
+        wrapHost(
+          Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => showImageActions(context, pics: pics, index: 0),
+                child: const Text('图片菜单'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('图片菜单'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看原图'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ImageViewerPage), findsOneWidget);
+      expect(find.byTooltip('保存图片').hitTestable(), findsNothing);
+      expect(find.byTooltip('更多选项').hitTestable(), findsNothing);
+
+      await tester.tap(find.byType(InteractiveViewer).first);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('保存图片').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('更多选项').hitTestable(), findsOneWidget);
     });
   });
 }

@@ -32,6 +32,9 @@ abstract final class CookieVault {
 
   static String joinHeader(Iterable<String> lines) => lines.join('; ');
 
+  static bool hasSub(String header) =>
+      parseHeader(header).any((line) => line.startsWith('SUB=') && line.length > 4);
+
   /// 只有一个域名的表：网页登录刚拿到的那一串先挂在 `.weibo.cn` 上。
   static Map<String, String> seed(String header, [String domain = weiboCnDomain]) {
     final lines = parseHeader(header);
@@ -39,7 +42,7 @@ abstract final class CookieVault {
     return {domain: lines.join('\n')};
   }
 
-  /// 把一次响应里的 `Set-Cookie` 合进表：同名覆盖，空值或 `Max-Age<=0` 视为删除。
+  /// 同名覆盖，空值或已过期的条目删除。Max-Age 优先于 Expires。
   static Map<String, String> absorb(
     Map<String, String> cookies,
     Uri? url,
@@ -55,28 +58,32 @@ abstract final class CookieVault {
       final name = pair.substring(0, index).trim();
       final value = pair.substring(index + 1).trim();
       String? domain;
+      int? maxAge;
+      DateTime? expires;
       for (final part in parts.skip(1)) {
         final attr = part.trim();
-        if (attr.toLowerCase().startsWith('domain=')) {
+        final lower = attr.toLowerCase();
+        if (lower.startsWith('domain=')) {
           final rawDomain = attr.substring('domain='.length).trim();
           final bare = rawDomain.replaceFirst(RegExp(r'^\.+'), '');
           domain = bare.isEmpty ? null : '.$bare';
-          break;
+        } else if (lower.startsWith('max-age=')) {
+          maxAge = int.tryParse(attr.substring('max-age='.length));
+        } else if (lower.startsWith('expires=')) {
+          try {
+            // Cookie 的日期还允许 01-Jan-1970 等 HTTP 日期不接受的格式。
+            expires = Cookie.fromSetCookieValue('x=1; $attr').expires;
+          } on HttpException {
+            // 忽略无效日期，不影响其余属性。
+          }
         }
       }
       domain ??= url?.host.isEmpty == false ? '.${url!.host}' : null;
       if (domain == null) continue;
-      final expired =
-          value.isEmpty ||
-          parts.any((part) {
-            final attr = part.trim();
-            if (attr.toLowerCase().startsWith('max-age=')) {
-              final seconds = int.tryParse(attr.substring('max-age='.length));
-              return (seconds ?? 1) <= 0;
-            }
-            return attr.toLowerCase().startsWith('expires=') &&
-                attr.contains('1970');
-          });
+      final expired = value.isEmpty ||
+          (maxAge != null
+              ? maxAge <= 0
+              : expires != null && !expires.isAfter(DateTime.now()));
       final lines = (out[domain] ?? '')
           .split('\n')
           .where((line) => line.trim().isNotEmpty)

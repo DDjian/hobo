@@ -350,14 +350,28 @@ class Repo extends ChangeNotifier {
     for (final status in store.favorites()) {
       localFavoriteIds[status.id] = true;
     }
-    Api.cookieSink = _absorbCookies;
+    Api.bindCookieSink = _bindCookieSink;
   }
 
   final Store store;
   final Settings settings;
   final FollowTags followTags;
 
-  Session? session;
+  Session? _session;
+  int _sessionGeneration = 0;
+  Session? get session => _session;
+
+  // 切回同一 UID、重新登录、降级为访客都要换代。静默续期只更新 _session。
+  set session(Session? value) {
+    _session = value;
+    _advanceGeneration();
+  }
+
+  void _advanceGeneration() {
+    _sessionGeneration++;
+    _visitorPending = null;
+  }
+
   Config? _cachedConfig;
   String? _configCookie;
   int _cachedConfigAt = 0;
@@ -422,7 +436,7 @@ class Repo extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    Api.cookieSink = null;
+    if (Api.bindCookieSink == _bindCookieSink) Api.bindCookieSink = null;
     super.dispose();
   }
 
@@ -471,6 +485,7 @@ class Repo extends ChangeNotifier {
       return Api.get(url, cookie, force: force);
     }
     final first = cookie ?? await _visitorFor(null);
+    final generation = _sessionGeneration;
     Map<String, dynamic>? root;
     try {
       root = await Api.get(url, first, force: force);
@@ -479,6 +494,7 @@ class Repo extends ChangeNotifier {
       root = null;
     }
     if (root != null && root.intOf('ok', 1) != -100) return root;
+    if (!_isCurrent(generation)) throw ApiException(_guestBlocked);
     final fresh = await _visitorFor(first);
     if (fresh == first) throw ApiException(_guestBlocked);
     final retry = await Api.get(url, fresh, force: true);
@@ -495,32 +511,55 @@ class Repo extends ChangeNotifier {
         DateTime.now().millisecondsSinceEpoch - _visitorAt < _visitorRetryMs) {
       return Future.value(current);
     }
+    final generation = _sessionGeneration;
     final future = () async {
       try {
         final fresh = await Api.genVisitor();
+        if (!_isCurrent(generation) || session != null) {
+          throw ApiException(_guestBlocked);
+        }
+        // 重新领取的是另一位访客，不能沿用上一位访客的在途请求。
+        if (current != null) _advanceGeneration();
         store.saveVisitorCookie(fresh);
         visitorCookie = fresh;
         _visitorAt = DateTime.now().millisecondsSinceEpoch;
         return fresh;
       } finally {
-        _visitorPending = null;
+        if (generation == _sessionGeneration) _visitorPending = null;
       }
     }();
     _visitorPending = future;
     return future;
   }
 
-  /// 把响应里的 `Set-Cookie` 合进当前会话；纯本地模式下落到访客 cookie 上。
+  bool _isCurrent(int generation) =>
+      !_disposed &&
+      generation == _sessionGeneration &&
+      Api.bindCookieSink == _bindCookieSink;
+
+  CookieSink? _bindCookieSink(String? sent) {
+    // 添加账号的验证请求、本地关注指定的其他账号都不能给当前账号续期。
+    if (sent == null || sent.isEmpty) return null;
+    if (sent != cookie() && sent != _desktopCookieOrFallback()) return null;
+    final generation = _sessionGeneration;
+    return (url, setCookies) {
+      if (_isCurrent(generation)) _absorbCookies(url, setCookies);
+    };
+  }
+
+  /// 把响应里的 `Set-Cookie` 合进原会话；纯本地模式下落到访客 cookie 上。
   void _absorbCookies(Uri url, List<String> setCookies) {
     if (setCookies.isEmpty) return;
     final active = session;
     if (active == null) {
-      final seed = CookieVault.seed(visitorCookie ?? '', '.${url.host}');
+      // 访客只有一份移动端请求头，不能把旧值挂到更具体的域上盖过新值。
+      final seed = CookieVault.seed(visitorCookie ?? '');
       final merged = CookieVault.absorb(seed, url, setCookies);
       final header = CookieVault.header(merged, 'm.weibo.cn');
-      if (header.isEmpty || header == visitorCookie) return;
-      visitorCookie = header;
-      store.saveVisitorCookie(header);
+      if (header == visitorCookie) return;
+      visitorCookie = CookieVault.hasSub(header) ? header : null;
+      store.saveVisitorCookie(visitorCookie ?? '');
+      if (visitorCookie == null) _advanceGeneration();
       return;
     }
     final base = active.cookies.isEmpty
@@ -528,20 +567,16 @@ class Repo extends ChangeNotifier {
         : active.cookies;
     final merged = CookieVault.absorb(base, url, setCookies);
     if (mapEquals(merged, base)) return;
-    store.updateCookies(merged);
-    final header = CookieVault.header(merged, 'm.weibo.cn');
-    if (!header.contains('SUB=')) {
-      // 服务端把 SUB 删了就是这个账号被登出了，内存里也立刻降级。
+    final updated = store.updateCookies(merged);
+    _clearAccountScopedCaches();
+    if (updated == null) {
+      // 所有可用的 SUB 都已失效，内存里也立刻降级。
       session = null;
       _notify();
       return;
     }
-    session = active.copyWith(
-      cookies: merged,
-      cookie: header.isEmpty ? active.cookie : header,
-    );
-    _clearAccountScopedCaches();
     // 滚动下发 Cookie 属于静默续期，账号身份未变，不必触发全局 UI 重建。
+    _session = updated;
   }
 
   Future<void> injectCookies([Map<String, String>? cookies]) async {
@@ -573,6 +608,7 @@ class Repo extends ChangeNotifier {
     if (!force && fresh && cached != null && _configCookie == cookie) {
       return cached;
     }
+    final generation = _sessionGeneration;
     final root = await Api.get(
       'https://m.weibo.cn/api/config',
       cookie,
@@ -584,9 +620,11 @@ class Repo extends ChangeNotifier {
       data?.str('st') ?? '',
       data?.boolean('login') == true || (data?.str('uid') ?? '').isNotEmpty,
     );
-    _cachedConfig = config;
-    _configCookie = cookie;
-    _cachedConfigAt = DateTime.now().millisecondsSinceEpoch;
+    if (_isCurrent(generation) && cookie == this.cookie()) {
+      _cachedConfig = config;
+      _configCookie = cookie;
+      _cachedConfigAt = DateTime.now().millisecondsSinceEpoch;
+    }
     return config;
   }
 
@@ -602,15 +640,18 @@ class Repo extends ChangeNotifier {
     String cookie, {
     Map<String, String>? cookies,
   }) async {
+    final generation = _sessionGeneration;
     final cfg = await _configFor(cookie, force: true);
-    if (!cfg.loggedIn || cfg.uid.isEmpty) return null;
+    if (!_isCurrent(generation) || !cfg.loggedIn || cfg.uid.isEmpty) return null;
     User? user;
     try {
       user = await profileFor(cookie, cfg.uid, force: true);
     } on Object {
       user = null;
     }
+    if (!_isCurrent(generation)) return null;
     await resetAccountCaches();
+    if (!_isCurrent(generation)) return null;
     settings.applyLocalMode(false);
     final table = (cookies != null && cookies.isNotEmpty)
         ? Map<String, String>.from(cookies)
@@ -621,7 +662,6 @@ class Repo extends ChangeNotifier {
     _configCookie = cookie;
     _cachedConfigAt = DateTime.now().millisecondsSinceEpoch;
     final persistedCookies = session?.cookies ?? table;
-    await injectCookies(persistedCookies);
     final account = Account(
       uid: cfg.uid,
       name: user?.name ?? '',
@@ -630,6 +670,7 @@ class Repo extends ChangeNotifier {
       cookies: persistedCookies,
     );
     store.saveAccount(account);
+    await injectCookies(persistedCookies);
     _notify();
     return account;
   }

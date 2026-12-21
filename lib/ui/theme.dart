@@ -6,6 +6,13 @@ import '../data/settings.dart';
 /// 默认强调色：prism 的蓝。
 const defaultAccent = Color(0xFF0A84FF);
 
+final _commentMediaLinkLight = HSLColor.fromColor(defaultAccent)
+    .withLightness(0.35)
+    .toColor();
+final _commentMediaLinkDark = HSLColor.fromColor(defaultAccent)
+    .withLightness(0.74)
+    .toColor();
+
 /// 浅色模式的页面底色跟着 prism 的 surfaceContainer 走，这里只在系统色偏暗时兜底。
 const _hueCyclePeriodMs = 36000;
 
@@ -101,6 +108,11 @@ extension HoboColors on BuildContext {
   Color get danger => scheme.error;
 
   Color get success => const Color(0xFF30D158);
+
+  /// 评论里的「评论配图」入口：沿用应用默认强调色的蓝，并按浅深色分别压暗/提亮，
+  /// 在页面、卡片、楼中楼灰底与阅读纸面上都保持正文可读对比度。
+  Color get commentMediaLink =>
+      isDark ? _commentMediaLinkDark : _commentMediaLinkLight;
 
   Color get cardFill => surfaceLevel.next.colorOf(scheme);
 

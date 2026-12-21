@@ -66,6 +66,8 @@ class VideoProbeResult {
   final bool shouldSkip;
 }
 
+typedef CookieSink = void Function(Uri url, List<String> setCookies);
+
 class Api {
   Api._();
 
@@ -77,8 +79,9 @@ class Api {
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-  /// 每收到一次微博响应，就把里面的 `Set-Cookie` 交出去，由 [Repo] 收进 cookie 表。
-  static void Function(Uri url, List<String> setCookies)? cookieSink;
+  /// 由 Repo 在发起请求时绑定会话。响应只能交给当时的接收者。
+  static CookieSink? Function(String? cookie)? bindCookieSink;
+  static const _sinkKey = 'hobo.cookieSink';
 
   static CacheStore? cache;
 
@@ -117,16 +120,14 @@ class Api {
         onResponse: (response, handler) {
           final request = response.requestOptions;
           final setCookies = response.headers['set-cookie'] ?? const <String>[];
-          final host = Uri.tryParse(request.uri.toString())?.host ?? '';
-          final sink = cookieSink;
-          if (setCookies.isNotEmpty && sink != null && CookieVault.isWeibo(host)) {
-            final uri = Uri.tryParse(request.uri.toString());
-            if (uri != null) {
-              try {
-                sink(uri, setCookies);
-              } on Object {
-                // 回收失败不影响这次请求。
-              }
+          final sink = request.extra[_sinkKey] as CookieSink?;
+          if (setCookies.isNotEmpty &&
+              sink != null &&
+              CookieVault.isWeibo(request.uri.host)) {
+            try {
+              sink(request.uri, setCookies);
+            } on Object {
+              // 回收失败不影响这次请求。
             }
           }
           handler.next(response);
@@ -153,6 +154,8 @@ class Api {
     String? cookie, {
     bool force = false,
   }) async {
+    // 读缓存时也可能切号，不能等未命中后才绑定。
+    final sink = bindCookieSink?.call(cookie);
     final store = cache;
     if (!force && store != null) {
       final cached = await store.readAsync(target, cookie);
@@ -160,7 +163,7 @@ class Api {
     }
     final (:raw, :json) = await _requestRaw(
       target,
-      cookie: cookie,
+      sink: sink,
       headers: _weiboHeaders(cookie),
     );
     store?.writeRaw(target, cookie, raw);
@@ -269,6 +272,7 @@ class Api {
   static Future<String> getHtml(String target, String? cookie) async {
     final response = await _send(
       target,
+      sink: bindCookieSink?.call(cookie),
       headers: {
         'User-Agent': webUa,
         'Referer': 'https://m.weibo.cn/',
@@ -292,6 +296,7 @@ class Api {
   }) async {
     final response = await _send(
       target,
+      sink: bindCookieSink?.call(cookie),
       headers: _mediaHeaders(cookie, referer),
       responseType: ResponseType.bytes,
     );
@@ -313,6 +318,7 @@ class Api {
         'https://m.weibo.cn/api/captcha/show?t=${DateTime.now().millisecondsSinceEpoch}';
     final response = await _send(
       target,
+      sink: bindCookieSink?.call(cookie),
       headers: {
         ..._weiboHeaders(cookie),
         'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
@@ -357,7 +363,10 @@ class Api {
     final response = await _dio.download(
       target,
       file.path,
-      options: Options(headers: _mediaHeaders(cookie, referer, userAgent)),
+      options: Options(
+        headers: _mediaHeaders(cookie, referer, userAgent),
+        extra: {_sinkKey: bindCookieSink?.call(cookie)},
+      ),
       onReceiveProgress: onProgress,
     );
     final status = response.statusCode ?? 0;
@@ -395,6 +404,7 @@ class Api {
     String referer = 'https://m.weibo.cn/',
     String userAgent = webUa,
   }) async {
+    final sink = bindCookieSink?.call(cookie);
     var current = _upgradeMediaHttps(target);
     for (var hop = 0; hop < 4; hop++) {
       try {
@@ -402,6 +412,7 @@ class Api {
           current,
           options: Options(
             method: 'GET',
+            extra: {_sinkKey: sink},
             headers: {
               ..._mediaHeaders(cookie, referer, userAgent),
               'Range': 'bytes=0-1',
@@ -507,7 +518,9 @@ class Api {
     if (cookie != null && cookie.isNotEmpty) 'Cookie': cookie,
   };
 
-  static Future<String> resolveRedirect(String target, String? cookie) async {    var current = unwrapSinaUrlStatic(target) ?? target;
+  static Future<String> resolveRedirect(String target, String? cookie) async {
+    final sink = bindCookieSink?.call(cookie);
+    var current = unwrapSinaUrlStatic(target) ?? target;
     for (var hop = 0; hop < 6; hop++) {
       if (!current.toLowerCase().startsWith('http://') &&
           !current.toLowerCase().startsWith('https://')) {
@@ -517,6 +530,7 @@ class Api {
         final uri = Uri.parse(current);
         final response = await _send(
           current,
+          sink: sink,
           headers: {
             'User-Agent': webUa,
             if (cookie != null &&
@@ -589,6 +603,7 @@ class Api {
   static Future<String> genVisitor() async {
     final response = await _send(
       'https://visitor.passport.weibo.cn/visitor/genvisitor2',
+      sink: null,
       method: 'POST',
       form: {'cb': 'visitor_gray_callback', 'tid': '', 'from': 'weibo'},
       headers: {
@@ -652,7 +667,7 @@ class Api {
     final result = await _requestRaw(
       target,
       method: method,
-      cookie: cookie,
+      sink: bindCookieSink?.call(cookie),
       headers: headers,
       form: form,
       formData: formData,
@@ -664,7 +679,7 @@ class Api {
   static Future<({String raw, Map<String, dynamic> json})> _requestRaw(
     String target, {
     String method = 'GET',
-    String? cookie,
+    required CookieSink? sink,
     Map<String, String> headers = const {},
     Map<String, String>? form,
     FormData? formData,
@@ -673,6 +688,7 @@ class Api {
     final response = await _send(
       target,
       method: method,
+      sink: sink,
       headers: headers,
       form: form,
       formData: formData,
@@ -698,6 +714,7 @@ class Api {
   static Future<Response<dynamic>> _send(
     String target, {
     String method = 'GET',
+    required CookieSink? sink,
     Map<String, String> headers = const {},
     Map<String, String>? form,
     FormData? formData,
@@ -711,6 +728,7 @@ class Api {
       data: formData ?? body ?? form,
       options: Options(
         method: method,
+        extra: {_sinkKey: sink},
         headers: headers,
         responseType: responseType,
       ),

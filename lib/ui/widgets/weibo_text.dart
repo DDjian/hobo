@@ -4,6 +4,16 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../../data/html_text.dart';
 import '../../data/image_disk_cache.dart';
+import '../../data/links.dart';
+import '../theme.dart';
+
+const commentMediaLabel = '评论配图';
+
+bool isCommentMediaLink(String text, String url) =>
+    text == commentMediaLabel && isImageLink(unwrapSinaUrl(url) ?? url);
+
+// 有些接口只给配图和结尾的文本标记，没有 href。普通句子、话题和昵称不匹配。
+final _mediaLabel = RegExp(r'(^|[\s【\[：])评论配图(?=[】\]]?\s*$)');
 
 /// 微博正文的富文本：链接可点，`<img>` 表情按行高内联成图片。
 ///
@@ -17,6 +27,7 @@ class WeiboText extends StatefulWidget {
     this.onLink,
     this.onLinkSegment,
     this.linkColor,
+    this.hasCommentPics = false,
     this.prefix,
     this.textAlign = TextAlign.start,
   });
@@ -29,6 +40,9 @@ class WeiboText extends StatefulWidget {
   /// 需要链接文字时用这个（「查看图片」要直接进看图页）；给了它就不再走 [onLink]。
   final void Function(String url, String text)? onLinkSegment;
   final Color? linkColor;
+
+  /// 仅有实际配图的评论才识别无链接的文本标记。
+  final bool hasCommentPics;
   final InlineSpan? prefix;
   final TextAlign textAlign;
 
@@ -42,6 +56,7 @@ class _WeiboTextState extends State<WeiboText> {
   TextStyle? _builtStyle;
   int? _builtMaxLines;
   Color? _builtLinkColor;
+  Color? _builtMediaColor;
   bool? _builtTappable;
   TextSpan? _span;
 
@@ -54,7 +69,10 @@ class _WeiboTextState extends State<WeiboText> {
   @override
   void didUpdateWidget(WeiboText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.prefix != oldWidget.prefix) _span = null;
+    if (widget.prefix != oldWidget.prefix ||
+        widget.hasCommentPics != oldWidget.hasCommentPics) {
+      _span = null;
+    }
   }
 
   void _disposeRecognizers() {
@@ -74,7 +92,7 @@ class _WeiboTextState extends State<WeiboText> {
     widget.onLink?.call(url);
   }
 
-  TextSpan _buildSpan(TextStyle style, Color linkColor) {
+  TextSpan _buildSpan(TextStyle style, Color linkColor, Color mediaColor) {
     final base = MediaQuery.textScalerOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final fontSize = style.fontSize ?? 15;
@@ -85,7 +103,25 @@ class _WeiboTextState extends State<WeiboText> {
     for (final segment in segments) {
       switch (segment) {
         case WeiboTextSegment(:final text):
-          spans.add(TextSpan(text: text));
+          final marker =
+              widget.hasCommentPics && identical(segment, segments.last)
+              ? _mediaLabel.firstMatch(text)
+              : null;
+          if (marker == null) {
+            spans.add(TextSpan(text: text));
+          } else {
+            final start = marker.end - commentMediaLabel.length;
+            if (start > 0) spans.add(TextSpan(text: text.substring(0, start)));
+            spans.add(
+              TextSpan(
+                text: commentMediaLabel,
+                style: TextStyle(color: mediaColor),
+              ),
+            );
+            if (marker.end < text.length) {
+              spans.add(TextSpan(text: text.substring(marker.end)));
+            }
+          }
         case WeiboLinkSegment(:final text, :final url):
           final tappable =
               widget.onLink != null || widget.onLinkSegment != null;
@@ -99,7 +135,9 @@ class _WeiboTextState extends State<WeiboText> {
             TextSpan(
               text: text,
               recognizer: recognizer,
-              style: TextStyle(color: linkColor),
+              style: TextStyle(
+                color: isCommentMediaLink(text, url) ? mediaColor : linkColor,
+              ),
             ),
           );
         case WeiboEmojiSegment(:final alt, :final url):
@@ -140,19 +178,22 @@ class _WeiboTextState extends State<WeiboText> {
           color: context.colorScheme.onSurface,
         );
     final linkColor = widget.linkColor ?? context.colorScheme.primary;
+    final mediaColor = context.commentMediaLink;
     final tappable = widget.onLink != null || widget.onLinkSegment != null;
     if (_span == null ||
         _builtHtml != widget.html ||
         _builtStyle != baseStyle ||
         _builtMaxLines != widget.maxLines ||
         _builtLinkColor != linkColor ||
+        _builtMediaColor != mediaColor ||
         _builtTappable != tappable) {
       _disposeRecognizers();
-      _span = _buildSpan(baseStyle, linkColor);
+      _span = _buildSpan(baseStyle, linkColor, mediaColor);
       _builtHtml = widget.html;
       _builtStyle = baseStyle;
       _builtMaxLines = widget.maxLines;
       _builtLinkColor = linkColor;
+      _builtMediaColor = mediaColor;
       _builtTappable = tappable;
     }
     return Text.rich(

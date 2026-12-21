@@ -266,7 +266,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   int _activePointers = 0;
 
   late int _index = widget.initialIndex;
-  bool _chrome = true;
+  // 打开时先让整张图无遮挡展示；单击图片再唤出顶栏与底部操作层。
+  bool _chrome = false;
   bool _saving = false;
   bool _savingAll = false;
   int _saveAllCurrent = 0;
@@ -1065,6 +1066,26 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           final chromeRouteOpacity = disableAnimations
               ? 1.0
               : ((rawT - 0.35) / 0.65).clamp(0.0, 1.0);
+
+          Widget chromeLayer(Widget content) {
+            return TweenAnimationBuilder<double>(
+              tween: Tween(end: showChrome ? 1.0 : 0.0),
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              child: content,
+              builder: (context, value, child) {
+                final opacity = value * chromeRouteOpacity;
+                // 淡入时等按钮可见再接收点击，收起时立即把手势还给图片。
+                return IgnorePointer(
+                  ignoring: !showChrome || opacity < 0.2,
+                  child: Opacity(opacity: opacity, child: child),
+                );
+              },
+            );
+          }
+
           return Stack(
             children: [
               Positioned.fill(
@@ -1083,23 +1104,14 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                 left: 0,
                 right: 0,
                 top: 0,
-                child: IgnorePointer(
-                  ignoring: !showChrome || chromeRouteOpacity < 0.2,
-                  child: Opacity(
-                    opacity: chromeRouteOpacity,
-                    child: AnimatedOpacity(
-                      opacity: showChrome ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      child: _TopBar(
-                        index: _index,
-                        total: widget.pics.length,
-                        pic: current,
-                        saving: _saving,
-                        onSave: _saveCurrent,
-                        onMore: () => _showActions(_index),
-                      ),
-                    ),
+                child: chromeLayer(
+                  _TopBar(
+                    index: _index,
+                    total: widget.pics.length,
+                    pic: current,
+                    saving: _saving,
+                    onSave: _saveCurrent,
+                    onMore: () => _showActions(_index),
                   ),
                 ),
               ),
@@ -1107,89 +1119,80 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                 left: 0,
                 right: 0,
                 bottom: MediaQuery.paddingOf(context).bottom + 12,
-                child: IgnorePointer(
-                  ignoring: !showChrome || chromeRouteOpacity < 0.2,
-                  child: Opacity(
-                    opacity: chromeRouteOpacity,
-                    child: AnimatedOpacity(
-                      opacity: showChrome ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (current.isLive)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: _LiveControls(
-                                  state: _liveState,
-                                  playing: _livePlaying,
-                                  muted: _liveMuted,
-                                  onTogglePlay: _onLivePillTap,
-                                  onToggleMute: _toggleLiveMute,
-                                ),
-                              ),
+                child: chromeLayer(
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (current.isLive)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _LiveControls(
+                              state: _liveState,
+                              playing: _livePlaying,
+                              muted: _liveMuted,
+                              onTogglePlay: _onLivePillTap,
+                              onToggleMute: _toggleLiveMute,
                             ),
-                          // 保存全部在简略框上方：框贴底、按钮浮在它头顶，
-                          // 手滑到框上想点正文时不会先点到按钮。
-                          if (widget.pics.length > 1)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: _SaveAllPill(
-                                  total: widget.pics.length,
-                                  saving: _savingAll,
-                                  current: _saveAllCurrent,
-                                  savingTotal: _saveAllTotal,
-                                  onTap: _saveAll,
-                                ),
-                              ),
+                          ),
+                        ),
+                      // 保存全部在简略框上方：框贴底、按钮浮在它头顶，
+                      // 手滑到框上想点正文时不会先点到按钮。
+                      if (widget.pics.length > 1)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: _SaveAllPill(
+                              total: widget.pics.length,
+                              saving: _savingAll,
+                              current: _saveAllCurrent,
+                              savingTotal: _saveAllTotal,
+                              onTap: _saveAll,
                             ),
-                          if (_currentCaption.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                              child: _CaptionBox(
-                                text: _currentCaption,
-                                onTap: _openCaptionStatus,
-                              ),
+                          ),
+                        ),
+                      if (_currentCaption.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                          child: _CaptionBox(
+                            text: _currentCaption,
+                            onTap: _openCaptionStatus,
+                          ),
+                        ),
+                      if (widget.pics.length > 1)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: IgnorePointer(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                for (var i = 0; i < widget.pics.length; i++)
+                                  AnimatedContainer(
+                                    duration: const Duration(
+                                      milliseconds: 220,
+                                    ),
+                                    curve: Curves.easeOutCubic,
+                                    width: i == _index ? 16 : 6,
+                                    height: 6,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 3,
+                                    ),
+                                    decoration: ShapeDecoration(
+                                      color: i == _index
+                                          ? const Color(0xFFFFFFFF)
+                                          : const Color(0x66FFFFFF),
+                                      shape: AppShape.full,
+                                    ),
+                                  ),
+                              ],
                             ),
-                          if (widget.pics.length > 1)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: IgnorePointer(
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    for (var i = 0; i < widget.pics.length; i++)
-                                      AnimatedContainer(
-                                        duration: const Duration(
-                                          milliseconds: 220,
-                                        ),
-                                        curve: Curves.easeOutCubic,
-                                        width: i == _index ? 16 : 6,
-                                        height: 6,
-                                        margin: const EdgeInsets.symmetric(
-                                          horizontal: 3,
-                                        ),
-                                        decoration: ShapeDecoration(
-                                          color: i == _index
-                                              ? const Color(0xFFFFFFFF)
-                                              : const Color(0x66FFFFFF),
-                                          shape: AppShape.full,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
