@@ -1,9 +1,11 @@
 /// 纯 Dart 冒烟脚本：不经过 Flutter，直接用 dio 打微博接口，验证数据层解析。
 ///
 /// 用法：
+/// ```sh
 ///   dart run tool/smoke.dart                 # 先领访客身份，看公开时间线
 ///   dart run tool/smoke.dart "<cookie>"      # 用自己的 Cookie 看关注流与私信
 ///   HOBO_COOKIE="<cookie>" dart run tool/smoke.dart
+/// ```
 library;
 
 import 'dart:convert';
@@ -11,14 +13,14 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 
-import '../lib/data/json.dart';
-import '../lib/data/models.dart';
+import 'package:hobo/data/json.dart';
+import 'package:hobo/data/models.dart';
 
 const _ua =
     'Mozilla/5.0 (Linux; Android 13; MI 9) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
 
-late final Dio dio = Dio(
+final Dio dio = Dio(
   BaseOptions(
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 25),

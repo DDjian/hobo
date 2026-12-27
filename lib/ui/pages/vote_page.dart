@@ -52,6 +52,7 @@ class _VotePageState extends State<VotePage> {
             '';
         if (voteId.isEmpty) throw ApiException('找不到投票');
       }
+      if (!mounted) return;
       final vote = await context.read<Repo>().fetchVote(voteId);
       if (!mounted) return;
       setState(() {

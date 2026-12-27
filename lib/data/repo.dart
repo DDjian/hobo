@@ -3117,8 +3117,7 @@ class Repo extends ChangeNotifier {
       );
       final arr = root.obj('data')?.arr('users') ?? const [];
       result = [
-        for (final item in arr)
-          if (User.from(jObj(item)) case final user?) user,
+        for (final item in arr) ?User.from(jObj(item)),
       ];
     } on Object {
       result = const [];

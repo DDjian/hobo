@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.WindowManager
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,19 +22,21 @@ import java.io.File
  * 登录完成后把整表读出来落盘，之后每次新建 WebView 再把本地那份补回去。
  * 对应 Kotlin 版 CookieVault.readDomains / inject / plant。
  *
- * 另外挂四条通道：
+ * 另外挂五条通道：
  *  - `seebo/city`：用户点定位时请求一次大致位置，回到后台即结束；
  *  - `hobo/media`：把图片 / 视频写进系统相册（MediaStore），Android 10 起不需要权限；
  *  - `hobo/icon`：切换桌面图标形状。两套图标是已经画好形状的位图，分别挂在
  *    `.IconRounded` / `.IconCircle` 两个 activity-alias 上，这里只负责开关它们；
  *  - `hobo/browser`：把网址交给系统浏览器（`Intent.ACTION_VIEW`），给内置网页的
- *    「用浏览器打开」按钮用。
+ *    「用浏览器打开」按钮用；
+ *  - `hobo/screen`：视频播放期间切换当前窗口的常亮标记。
  */
 class MainActivity : FlutterActivity() {
     private val channelName = "hobo/cookies"
     private val mediaChannelName = "hobo/media"
     private val iconChannelName = "hobo/icon"
     private val browserChannelName = "hobo/browser"
+    private val screenChannelName = "hobo/screen"
     private val cityLocation by lazy { CityLocation(this) }
     private val storageRequestCode = 0x4d44
 
@@ -149,6 +152,30 @@ class MainActivity : FlutterActivity() {
                         result.success(openInBrowser(url))
                     }
                     else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, screenChannelName)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "setKeepScreenOn") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val keepOn = call.arguments as? Boolean
+                if (keepOn == null) {
+                    result.error("invalid_argument", "setKeepScreenOn requires a bool", null)
+                    return@setMethodCallHandler
+                }
+                runOnUiThread {
+                    try {
+                        if (keepOn) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                        result.success(null)
+                    } catch (t: RuntimeException) {
+                        result.error("screen_failed", t.message, null)
+                    }
                 }
             }
     }

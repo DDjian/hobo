@@ -150,6 +150,7 @@ class _LoginPageState extends State<LoginPage> {
         }
         return;
       }
+      if (!mounted) return;
       final repo = context.read<Repo>();
       final account = await repo.loginWithCookie(cookie, cookies: domains);
       if (!mounted) return;
@@ -282,7 +283,7 @@ class _LoginPageState extends State<LoginPage> {
                       label: '不登录，纯本地浏览',
                       onPressed: () async {
                         await context.read<Repo>().enterLocalMode();
-                        if (!mounted) return;
+                        if (!context.mounted) return;
                         Navigator.of(context).pop(false);
                       },
                     ),

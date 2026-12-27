@@ -238,14 +238,14 @@ class _ComposePageState extends State<ComposePage> {
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         await _onBack();
-        if (mounted) Navigator.of(context).pop();
+        if (context.mounted) Navigator.of(context).pop();
       },
       child: HoboPage(
         title: '发微博',
         leading: HoboBackButton(
           onPressed: () async {
             await _onBack();
-            if (mounted) Navigator.of(context).pop();
+            if (context.mounted) Navigator.of(context).pop();
           },
         ),
         actions: [

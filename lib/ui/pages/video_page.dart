@@ -12,6 +12,7 @@ import '../../data/media_saver.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
+import '../../data/video_screen.dart';
 import '../routes.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
@@ -211,6 +212,9 @@ class VideoPage extends StatefulWidget {
 }
 
 class _VideoPageState extends State<VideoPage> {
+  final _screen = VideoScreen();
+  bool _visible = false;
+  bool _exiting = false;
   VideoPlayerController? _controller;
   bool _loading = true;
   String? _error;
@@ -266,10 +270,16 @@ class _VideoPageState extends State<VideoPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _themeBrightness = Theme.of(context).brightness;
+    // 用网页打开时原生播放页仍挂在路由栈中，不能替覆盖它的页面保持常亮。
+    _visible = TickerMode.valuesOf(context).enabled;
+    _syncScreen();
   }
+
+  void _syncScreen() => _screen.bind(_visible && !_exiting ? _controller : null);
 
   @override
   void dispose() {
+    _screen.dispose();
     _hideTimer?.cancel();
     // 页面被回退时可能还在全屏里：把方向和系统栏还回去，别让下一页面卡在横屏。
     if (_fullscreen) _restoreSystemChrome();
@@ -345,6 +355,7 @@ class _VideoPageState extends State<VideoPage> {
       _loading = true;
       _boostRate = null;
     });
+    _syncScreen();
     await previous?.dispose();
     if (!mounted) return;
     await _init();
@@ -500,6 +511,7 @@ class _VideoPageState extends State<VideoPage> {
           _loading = false;
           _error = null;
         });
+        _syncScreen();
         await previous?.dispose();
         // 换清晰度会新建控制器，倍速得重新设一遍。
         await controller.setPlaybackSpeed(_speed.rate);
@@ -512,6 +524,11 @@ class _VideoPageState extends State<VideoPage> {
         return true;
       } on Object catch (e) {
         lastError = e;
+        // 倍速、定位或播放也可能在控制器接管画面之后失败。
+        if (mounted && identical(_controller, controller)) {
+          setState(() => _controller = null);
+          _syncScreen();
+        }
         await controller.dispose();
         if (!mounted || epoch != _initEpoch) return false;
       }
@@ -855,7 +872,12 @@ class _VideoPageState extends State<VideoPage> {
         // 全屏时先把返回键吃掉：第一下退全屏，第二下才关页面。
         canPop: !_fullscreen,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _fullscreen) unawaited(_setFullscreen(false));
+          if (didPop) {
+            _exiting = true;
+            _syncScreen();
+          } else if (_fullscreen) {
+            unawaited(_setFullscreen(false));
+          }
         },
         child: ColoredBox(
           color: const Color(0xFF000000),
